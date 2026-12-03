@@ -21,7 +21,7 @@
 
 | 任务 | 负责人 | 代码文件 | 测试 | 文档 | 对应验收条件 |
 |---|---|---|---|---|---|
-| T1 入口、记录与回滚 | 组员 A（组长） | `index.ts`、`ledger.ts` | `test/ledger.test.ts` | 需求文档、README 记录与回滚一节 | A2、A3④ |
+| T1 入口、记录与回滚 | 组员 A（组长） | `index.ts`、`ledger.ts` | `test/ledger.test.ts`、`test/session-start.test.ts` | 需求文档、README 记录与回滚一节 | A2、A3④ |
 | T2 指纹与变化检测 | 组员 B | `detect.ts` | `test/detect.test.ts` | README 检测规则一节 | A1、A3②③ |
 | T3 状态行与面板 | 组员 C | `panel.ts` | `test/panel.test.ts` | 命令帮助、三组示例输出 | A2 面板格式、A3① |
 | T4 重读闭环与验收 | 组员 D | `refresh.ts` | `test/refresh.test.ts`、`test/integration.test.ts` | 验收记录、README 使用说明 | A1 第 6 步、A4 |
@@ -59,13 +59,14 @@ graph LR
 1. 订阅 `tool_result`（read）记录读指纹并通过 `appendEntry("consistency/read", fp)` 持久化；
 2. 订阅 `tool_call`（write/edit）在放行前保存写入前内容并压入快照栈；
 3. 订阅 `tool_result`（write/edit）合并写入记录、调用 `detect` 计算增删行数、刷新状态行；
-4. 订阅 `session_start`，按 `reason` 处理 startup/resume/reload/fork/new 五种情况（见需求文档 4.5 节）；
+4. 订阅 `session_start`，按 `reason` 处理 startup/resume/reload/fork/new 五种情况，并在恢复出读指纹时执行一次变化检测（见需求文档 4.5 节：`-c` 的 `reason` 是 `startup`，不能只看 `reason`）；
 5. 注册 `/sync`、`/undo` 命令与 `Ctrl+U` 快捷键。
 
 ## 交付物
 - `.pi/extensions/session-consistency/index.ts`
 - `.pi/extensions/session-consistency/ledger.ts`
 - `test/ledger.test.ts`
+- `test/session-start.test.ts`
 - README 中"记录与回滚"小节
 
 ## 验收办法
@@ -166,7 +167,7 @@ graph LR
 | 项 | 内容 |
 |---|---|
 | 代码 | `ledger.ts`：读指纹索引、写入记录表、快照栈、会话边界处理、`appendEntry` 读写；`index.ts`：命令与快捷键注册、事件订阅与串联 |
-| 测试 | `test/ledger.test.ts`：指纹入表、写入合并、快照入栈出栈、回滚冲突检测、五种 `session_start` 处理 |
+| 测试 | `test/ledger.test.ts`：指纹入表、写入合并、快照入栈出栈、回滚冲突检测、取消幂等、五种 `session_start` 处理；`test/session-start.test.ts`：`-c` 恢复自动检测、新会话不检测、拒绝回滚不重复入栈 |
 | 文档 | 《需求分析文档》、README"记录与回滚"小节（数据结构、命令用法、快照上限） |
 | 评审 | T4 的 PR（重点：降级路径、验收记录完整性） |
 | 组长职责 | 建看板、建需求 Issue 与四条任务 Issue、指派负责人、冻结接口、合并 PR、A1–A4 通过后关闭需求 Issue |

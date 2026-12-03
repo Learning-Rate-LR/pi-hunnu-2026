@@ -279,7 +279,7 @@ flowchart LR
 1. 所需能力在扩展接口中都已提供（依据 `packages/coding-agent/src/core/extensions/types.ts`）：
    - `pi.on("tool_call")`：读取工具入参，可 `block` 或原地修改 `event.input`；
    - `pi.on("tool_result")`：拿到 `toolName`、`input`、`isError`；
-   - `pi.on("session_start")`：拿到 `reason: "startup" | "reload" | "new" | "resume" | "fork"`，用于区分恢复与新建；
+   - `pi.on("session_start")`：拿到 `reason: "startup" | "reload" | "new" | "resume" | "fork"`；注意 `-c` 恢复给的是 `startup`，判断"是否恢复"要看 `getEntries()` 里恢复出的读指纹是否非空；
    - `pi.appendEntry(customType, data)` 与 `ctx.sessionManager.getEntries()`：把读指纹写进会话并在恢复后读回；
    - `pi.registerCommand` / `pi.registerShortcut(Key.ctrl("u"), ...)`：注册命令与快捷键；
    - `ctx.ui.setStatus` / `setWidget` / `confirm` / `notify`：状态行、面板、冲突确认、提示；
