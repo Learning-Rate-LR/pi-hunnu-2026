@@ -6,7 +6,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 组号 | 第 X 组（提交前替换为实际组号） |
+| 组号 | 第 14 组 |
 | 小组组织仓库 | <https://github.com/Learning-Rate-LR/pi-hunnu-2026> |
 | 基线提交号 | `1e0fe20497ede31346957636d1ee38a2e61f69d0`（`git rev-parse HEAD`，分支 `main`） |
 | 源码入口 | `node .\packages\coding-agent\dist\cli.js`，`--version` 返回 `0.86.1` |
