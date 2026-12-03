@@ -279,3 +279,4 @@ graph LR
 3. **提交粒度**：一个 PR 对应一条任务，不混入其他人的改动；PR 标题带任务号，便于看板关联。
 4. **阻塞处理**：任一任务的验证结论与预期不符（例如 `appendEntry` 读回不可用），由该任务负责人在 Issue 中记录现象、给出降级方案，组长确认后再继续，避免带病合并。
 5. **进度同步**：每完成一条任务就在群里说明看板状态变化；需求 Issue 中追加一条进度评论，作为实践课8 的交接材料。
+6. **构建与检查边界**：本次只交付 `.pi/extensions/session-consistency/`，不改 `packages/**`。需要重新构建时用 `npm run build:offline`；不要跑 `npm run build`、`npm run generate:models`、`npm run hydrate:model-data`，它们会从 models.dev 重新生成 `packages/ai/src/models.generated.ts`，生成结果与课程基线快照不一致，会引入 `gemini-4-argon`（OpenCode Go 适配器不支持的 `google-generative-ai` 接口）与若干测试引用的旧模型 ID 丢失两类报错。同理，`npm run check` 在基线上本来就跑不过，不作为本组任何任务的验收项；本组的验收口径是各任务的测试文件全过 + 用 `node .\packages\coding-agent\dist\cli.js` 实测。如果确实需要修模型目录，单独开一条核心代码任务，由组长决定是否纳入。
