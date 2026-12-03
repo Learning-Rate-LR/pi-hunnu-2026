@@ -243,7 +243,7 @@ flowchart LR
   R["tool_result: read"] --> L1["ledger: 记录读指纹<br/>appendEntry 持久化"]
   WC["tool_call: write/edit"] --> S["ledger: 保存写入前内容<br/>压入快照栈"]
   WR["tool_result: write/edit"] --> L2["ledger: 合并写入记录<br/>detect: 计算 +X −Y"]
-  SS["session_start"] --> Q{"reason 是否为 resume/reload/fork"}
+  SS["session_start"] --> Q{"会话条目里是否恢复出读指纹"}
   Q -->|是| C["detect: 读指纹与磁盘比对<br/>分类 read-changed / read-deleted"]
   Q -->|否| Z["ledger: 清空内存记录"]
   C --> P["panel: 状态行 + /sync 面板"]
@@ -256,11 +256,17 @@ flowchart LR
 
 | 事件 | `reason` | 处理 |
 |---|---|---|
-| 首次启动 | `startup` | 读指纹从会话条目恢复；写入记录与快照栈为空 |
-| 恢复会话 | `resume` | 读指纹从会话条目恢复；立即执行一次变化检测并弹出面板 |
+| 首次启动 | `startup` | 读指纹从会话条目恢复（新会话为空）；写入记录与快照栈为空 |
+| `-c` 恢复上一次会话 | `startup` | 读指纹从会话条目恢复；**恢复出的读指纹非空时立即执行一次变化检测并弹出面板** |
+| `/resume` 切到另一会话 | `resume` | 同上：恢复读指纹后立即检测 |
 | 重新加载 | `reload` | 保留内存状态，重新检测一次 |
 | 分叉会话 | `fork` | 继承读指纹，清空写入记录与快照栈 |
 | 新建会话 | `new` | 清空读指纹索引、写入记录与快照栈 |
+
+注意两点实现事实（实测得出，见 5.3 节）：
+
+1. `-c` 恢复会话时，coding-agent 传给扩展的 `reason` 仍是 `startup`（`resume` 只在 `/resume` 切换会话时出现）。因此"是否恢复了历史会话"不能用 `reason` 判断，改为判断**从会话条目里恢复出的读指纹是否非空**：非空就说明这是恢复出来的历史，立即检测并提示。
+2. 拒绝回滚时不能把快照重新入栈：`/undo` 是"先看栈顶、确认后再弹栈"，确认框选择"不覆盖"时快照本来还在栈里，再放回会让可回滚步数虚增一步。
 
 `/compact` 只压缩上下文消息，不影响上述记录。
 
@@ -308,7 +314,7 @@ flowchart LR
 | `tool_call`（`write`/`edit`） | 写入前保存 `before` 内容并压栈；可选：弹确认框 | `types.ts` 的 `WriteToolCallEvent`、`EditToolCallEvent` |
 | `tool_result`（`read`） | 计算文件指纹并 `appendEntry("consistency/read", fp)` | `types.ts` 的 `ReadToolResultEvent`；`read.ts` 的 `readSchema.path` |
 | `tool_result`（`write`/`edit`） | 合并写入记录、计算 `+X −Y`、刷新状态行 | `types.ts` 的 `ToolResultEventBase`（`isError`） |
-| `session_start` | 判断 `reason`，恢复或清空状态，恢复时执行检测 | `types.ts` 的 `SessionStartEvent.reason` |
+| `session_start` | 恢复读指纹后按"是否有恢复出的读指纹"决定是否检测（`-c` 的 `reason` 是 `startup`，不能只看 `reason`） | `types.ts` 的 `SessionStartEvent.reason` |
 | `ctx.sessionManager.getEntries()` | 读回历史读指纹 | `types.ts` 第 320 行 |
 | `pi.appendEntry` | 写入读指纹 | `types.ts` 第 1406 行 |
 | `ctx.ui.setStatus` / `setWidget` | 状态行与面板 | `types.ts` 的 `ExtensionUIContext` |
@@ -323,7 +329,7 @@ flowchart LR
 | 读指纹是否持久化 | 持久化到会话条目 | 恢复会话后要能判断"读过之后变了没有"，只有会话文件能跨进程带过去 |
 | 写入记录是否持久化 | 只在本次运行内保留 | 回滚依赖写入前内容，快照体积大；跨会话回滚会让"哪次会话改的"更难解释，超出本次范围 |
 | 快照体积上限 | 单文件 2 MB，超出则该条标为不可回滚 | 避免长会话内存膨胀；面板显式标注 |
-| 变化检测时机 | `resume`/`reload`/`fork` 自动执行一次，`/sync` 随时复查 | 自动保证恢复时能看见，手动保证随时可查 |
+| 变化检测时机 | 恢复出读指纹时（含 `-c` 的 `startup`、`resume`、`fork`）自动执行一次，`/sync` 随时复查 | 自动保证恢复时能看见，手动保证随时可查 |
 | 面板是否自动弹出 | 检测到变化时自动弹出一次，无变化只更新状态行 | 避免每次启动都打扰 |
 | `/refresh` 的实现 | 追加一条用户消息，让模型自行重读 | 不修改系统提示与历史消息，行为可预期，失败也只是普通对话 |
 
@@ -342,7 +348,7 @@ flowchart LR
 
 | 编号 | 覆盖类型 | 操作或输入 | 预期结果 |
 |---|---|---|---|
-| A1 | 正常使用（读侧 + 写侧） | ① 会话 A 中让 Pi 读取 `handoff.txt`，退出；② 修改 `handoff.txt` 内容；③ `-c` 恢复会话 | 状态行出现"已读变化 1"，`/sync` 面板"已读变化"区列出 `handoff.txt` 与读取时间，并标注"磁盘已修改" |
+| A1 | 正常使用（读侧 + 写侧） | ① 会话 A 中让 Pi 读取 `handoff.txt`，退出；② 修改 `handoff.txt` 内容；③ `-c` 恢复会话 | 恢复后**无需手动 `/sync`**：状态行出现"已读变化 1"，`/sync` 面板"已读变化"区列出 `handoff.txt` 与读取时间，并标注"磁盘已修改" |
 | A2 | 正常使用（写侧回滚） | 会话中让 Pi 用 `edit` 改 `demo.txt` 两次、`write` 新建 `note.md` 一次，然后依次执行 `/sync`、`/undo`、`/undo`、`/undo`、`/undo` | `/sync` 面板两行，`+X −Y` 与 `git diff --stat` 一致；本会话共三次可回滚写入，按后进先出依次撤销：第 1 次 `/undo` 删除 `note.md`，第 2 次撤销 `demo.txt` 的第二次编辑，第 3 次撤销第一次编辑（此时两个文件都回到会话开始时状态）；第 4 次 `/undo` 输出"本会话没有可回滚的写入记录。" |
 | A3 | 边界情况 | ① 新会话不改文件直接 `/sync`；② 已读文件在恢复前被删除；③ 同一文件连续 `edit` 三次后 `/sync`；④ 文件在写入后被外部修改，再执行 `/undo` | ① 输出"本会话没有读取或写入文件。"；② 分类为"已读文件已删除"；③ 该文件只占一行、次数为 3；④ 弹出确认框提示 hash 不一致，拒绝时不改动文件 |
 | A4 | 已有功能回归 | 装好扩展后执行 `/export`、`/session`、`node .\packages\coding-agent\dist\cli.js --version`、`node .\packages\coding-agent\dist\cli.js -p "只回答两个字：正常"`；再执行一次 `/undo` 后用 `git diff` 对照 | `/export` 仍生成会话文件、`/session` 仍显示会话信息、`--version` 输出 `0.86.1`、`-p` 仍返回回复；`/undo` 后该文件与写入前一致，`git diff` 中不再出现该文件差异；禁用扩展目录后原有命令行为不变 |

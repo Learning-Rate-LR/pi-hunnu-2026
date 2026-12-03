@@ -73,8 +73,9 @@ graph LR
 - [ ] 新建文件后 `/undo` 该文件被删除，状态行写入计数减一
 - [ ] `Ctrl+U` 与 `/undo` 行为一致，连续执行可逐步回滚
 - [ ] 新会话直接 `/undo` 输出"本会话没有可回滚的写入记录。"
-- [ ] `session_start` 的 `resume` 会触发一次变化检测，`new` 会清空记录
-- [ ] `node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts` 全部通过
+- [ ] `-c` 恢复会话（`reason` 为 `startup`）时，只要恢复了读指纹就自动检测并提示，不需要手动 `/sync`；`new` 会清空记录
+- [ ] 回滚冲突时选择"不覆盖"后，快照不重复入栈（可回滚步数不变），后续 `/undo` 仍按一步一次生效
+- [ ] `node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts` 与 `test/session-start.test.ts` 全部通过
 ```
 
 ### T2
