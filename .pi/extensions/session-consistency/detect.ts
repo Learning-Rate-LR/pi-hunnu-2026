@@ -56,7 +56,10 @@ export function readTextFile(filePath: string): string | null | undefined {
 function splitLines(value: string | null): string[] {
 	if (value === null) return [];
 	if (value === "") return [];
-	return value.replace(/\r\n/g, "\n").split("\n");
+	const lines = value.replace(/\r\n/g, "\n").split("\n");
+	// 末尾换行不算多一行：文件以 \n 结尾时 split 会多出一个空串
+	if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+	return lines;
 }
 
 /**
