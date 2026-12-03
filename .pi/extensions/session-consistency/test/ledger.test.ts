@@ -117,3 +117,22 @@ test("resetSession 清空读取、写入、快照与变化结果", () => {
 	assert.equal(ledger.drift.length, 0);
 	assert.equal(peekLastWrite(ledger), undefined);
 });
+
+test("cancelUndo 幂等：确认框选不覆盖后快照不会重复入栈", () => {
+	const ledger = createLedger();
+	const fact = addWrite(ledger, { path: "demo.txt", tool: "write", replacements: 0, isError: false, added: 1, removed: 0, at: 10 });
+	pushSnapshot(ledger, { path: "demo.txt", before: null, after: "x\n", at: 10, factId: fact });
+
+	// peekLastWrite 不出栈：调用方在拒绝回滚时快照本来还在栈里
+	const candidate = peekLastWrite(ledger);
+	assert.ok(candidate);
+	assert.equal(summarize(ledger).undoable, 1);
+
+	cancelUndo(ledger, candidate.snapshot, candidate.fact);
+	cancelUndo(ledger, candidate.snapshot, candidate.fact);
+
+	assert.equal(ledger.snapshots.length, 1);
+	assert.equal(summarize(ledger).undoable, 1);
+	assert.equal(summarize(ledger).files, 1);
+});
+

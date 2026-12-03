@@ -64,7 +64,12 @@ export function commitUndo(ledger: Ledger, snapshot: SnapshotEntry): void {
 
 /** 取消回滚：把快照与事实放回原位（调用方在确认框中选择"不覆盖"时使用） */
 export function cancelUndo(ledger: Ledger, snapshot: SnapshotEntry, fact: WriteFact | undefined): void {
-	ledger.snapshots.push(snapshot);
+	// peekLastWrite 只读取不弹栈，正常路径下快照仍在原位；
+	// 只有调用方确实弹过栈时才需要放回，否则同一份快照会重复入栈，让可回滚步数虚增一步。
+	const present = ledger.snapshots.some(
+		(item) => item === snapshot || (item.factId === snapshot.factId && item.at === snapshot.at),
+	);
+	if (!present) ledger.snapshots.push(snapshot);
 	if (fact && !ledger.facts.some((item) => item.id === fact.id)) {
 		ledger.facts.push(fact);
 		ledger.facts.sort((a, b) => a.id - b.id);

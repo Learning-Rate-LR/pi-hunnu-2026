@@ -194,7 +194,10 @@ export default function (pi: ExtensionAPI) {
 		pending.clear();
 		for (const record of loadReadFingerprints(ctx)) recordRead(ledger, record);
 		refreshStatus(ctx);
-		if (event.reason === "resume" || event.reason === "reload" || event.reason === "fork") {
+		// -c 恢复会话时 coding-agent 传给扩展的 reason 是 "startup"（需求文档 4.5 节），
+		// 所以不能只按 reason 判断：只要从会话条目里恢复出了读指纹，就说明这是恢复出来的历史，
+		// 立刻做一次变化检测并要求提示，否则用户要手动 /sync 才看得到变化。
+		if (ledger.reads.size > 0) {
 			runDetection(ctx);
 		}
 	});
