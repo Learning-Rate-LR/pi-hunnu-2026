@@ -249,7 +249,8 @@ graph LR
 | 提交物 | 负责人 | 存放位置 |
 |---|---|---|
 | 需求分析文档 | 组员 A | 小组仓库 `docs/06-feature-proposal.md` |
-| 四条任务 Issue 与看板 | 组员 A | 小组仓库 Issues、Organization Projects |
+| 需求 Issue（实践课6） | 组员 A | 小组仓库 <https://github.com/Learning-Rate-LR/pi-hunnu-2026/issues/6> |
+| 四条任务 Issue 与看板 | 组员 A | 小组仓库 Issues（#4 #7 #8 #9）、看板 <https://github.com/orgs/Learning-Rate-LR/projects/2> |
 | 扩展实现（五个模块 + 测试） | A/B/C/D 各自模块 | 小组仓库 `.pi/extensions/session-consistency/` |
 | 验收记录（A1–A4 + 原版对照截图） | 组员 D | 小组仓库 `docs/07-acceptance.md` |
 | 个人实践课7 Issue | 每人各一条 | 课程作业仓库 Issues |
