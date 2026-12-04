@@ -133,6 +133,15 @@ export default function (pi: ExtensionAPI) {
 		} catch {
 			// 会话写入失败时只影响跨会话检测，不影响当前会话
 		}
+		// 重新读完文件后，该文件"已读变化"的旧结论立刻作废；否则状态行会一直停在
+		// 旧的已读变化数，直到用户手动 /sync（见 PR #5 评审意见）。
+		const stale = ledger.drift.some((item) => item.path === record.path && item.kind !== "read-unchanged");
+		if (stale) {
+			runDetection(ctx);
+		} else {
+			refreshStatus(ctx);
+			if (panelVisible) syncPanel(ctx, true);
+		}
 	});
 
 	// ---- 写入前保存快照 ----
@@ -183,6 +192,14 @@ export default function (pi: ExtensionAPI) {
 	// ---- 会话边界 ----
 	pi.on("session_start", async (event, ctx) => {
 		baseline = readBaseline(ctx.cwd);
+		if (event.reason === "reload") {
+			// /reload 是同进程重载同一会话：写入记录与快照还在内存里，必须保留，
+			// 只重新比对一次磁盘（需求文档 4.5 节）。
+			refreshStatus(ctx);
+			runDetection(ctx);
+			if (panelVisible) syncPanel(ctx, true);
+			return;
+		}
 		if (event.reason === "new") {
 			resetSession(ledger);
 			pending.clear();

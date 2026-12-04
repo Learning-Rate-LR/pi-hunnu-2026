@@ -24,6 +24,24 @@ node .\packages\coding-agent\dist\cli.js
 
 状态行常驻显示 `写入 N 文件 +X −Y · 已读变化 M`，随每次工具结果刷新。
 
+`Ctrl+U` 原本是 Pi 内置的 `app.tree.filter.userOnly`（会话树里只看用户消息）。需求文档要求用这个键，所以本扩展会接管它；启动时终端会打印一条 shortcut conflict 提示，属于预期行为。需要保留原内置功能时，改用 `/undo` 命令，或在 `.pi/config.json` 里改键位后再启动。
+
+## 会话边界
+
+`session_start` 的 `reason` 与处理方式（对应需求文档 4.5 节）：
+
+| `reason` | 场景 | 处理 |
+|---|---|---|
+| `startup` | 首次启动 | 从会话条目恢复读指纹（新会话为空），不检测 |
+| `startup` | `-c` 恢复上一次会话 | 恢复读指纹；恢复出的读指纹非空时立即检测、提示并弹面板（`-c` 不会传 `resume`） |
+| `resume` | `/resume` 切到另一会话 | 恢复该会话的读指纹，写入记录与快照清空，立即检测 |
+| `reload` | `/reload` 同进程重载 | **保留**内存里的写入记录与快照，重新比对一次磁盘 |
+| `fork` | 分叉会话 | 继承读指纹，写入记录与快照清空，立即检测 |
+| `new` | 新建会话 | 清空读指纹、写入记录、快照与面板 |
+
+重新 `read` 一个此前标记为"已读变化"的文件后，该文件的旧结论立即作废，状态行随之刷新，不需要手动 `/sync`。
+
+
 ## 记录与回滚
 
 ### 记录什么
@@ -64,7 +82,15 @@ session-consistency/
 ## 测试
 
 ```powershell
-node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts
+node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts .pi/extensions/session-consistency/test/session-start.test.ts .pi/extensions/session-consistency/test/session-boundaries.test.ts
 ```
 
-当前用例覆盖：读指纹去重、写入事实聚合、快照出栈与取消、统计扣减、变化分类计数、会话重置。
+当前共 15 项：
+
+| 文件 | 覆盖 |
+|---|---|
+| `ledger.test.ts` | 读指纹去重、写入事实聚合、快照出栈与取消、取消幂等、统计扣减、变化分类计数、会话重置 |
+| `session-start.test.ts` | `-c`（`startup`）恢复自动检测、新会话不检测、拒绝回滚不重复入栈 |
+| `session-boundaries.test.ts` | `reload` 保留写入与快照、`reload` 重新比对磁盘、`new` 清空、`resume`/`fork` 恢复读指纹、重新读取后状态刷新 |
+
+`test/harness.ts` 用假的 `pi` 与 `ctx` 驱动扩展，不启动 TUI。

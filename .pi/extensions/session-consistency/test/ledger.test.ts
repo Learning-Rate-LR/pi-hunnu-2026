@@ -135,4 +135,3 @@ test("cancelUndo 幂等：确认框选不覆盖后快照不会重复入栈", () 
 	assert.equal(summarize(ledger).undoable, 1);
 	assert.equal(summarize(ledger).files, 1);
 });
-
