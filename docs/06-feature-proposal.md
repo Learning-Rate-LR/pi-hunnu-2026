@@ -343,6 +343,7 @@ flowchart LR
 | 会话外改动导致的回滚冲突 | 文件在写入后被手工改过 | 回滚前比较当前内容与快照的 `after`，不一致时用 `ctx.ui.confirm` 让用户确认 |
 | 统计口径与 `git` 差异 | `+X −Y` 由内容差异算出，与 `git diff` 的 hunks 口径可能略有差别 | 验收时用同一文件、同一提交对照 `git diff --stat` 的行数 |
 | 扩展接口变更 | 升级课程版本后事件或命令接口可能变化 | 只依赖第 5.3 节七个入口，升级后先跑单元与集成测试 |
+| `Ctrl+U` 与内置快捷键冲突 | `ctrl+u` 是 Pi 内置的 `app.tree.filter.userOnly`，本扩展会接管它并打印 shortcut conflict 提示 | 保留需求要求的 `Ctrl+U`，在 README 与 PR 中说明冲突与替代方式（`/undo` 命令或改键位），不静默覆盖 |
 
 ## 6. 验收条件
 
