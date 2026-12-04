@@ -21,7 +21,7 @@
 
 | 任务 | 负责人 | 代码文件 | 测试 | 文档 | 对应验收条件 |
 |---|---|---|---|---|---|
-| T1 入口、记录与回滚 | 组员 A（组长） | `index.ts`、`ledger.ts` | `test/ledger.test.ts`、`test/session-start.test.ts` | 需求文档、README 记录与回滚一节 | A2、A3④ |
+| T1 入口、记录与回滚 | 组员 A（组长） | `index.ts`、`ledger.ts` | `test/ledger.test.ts`、`test/session-start.test.ts`、`test/session-boundaries.test.ts` | 需求文档、README 记录与回滚一节 | A2、A3④ |
 | T2 指纹与变化检测 | 组员 B | `detect.ts` | `test/detect.test.ts` | README 检测规则一节 | A1、A3②③ |
 | T3 状态行与面板 | 组员 C | `panel.ts` | `test/panel.test.ts` | 命令帮助、三组示例输出 | A2 面板格式、A3① |
 | T4 重读闭环与验收 | 组员 D | `refresh.ts` | `test/refresh.test.ts`、`test/integration.test.ts` | 验收记录、README 使用说明 | A1 第 6 步、A4 |
@@ -75,8 +75,10 @@ graph LR
 - [ ] `Ctrl+U` 与 `/undo` 行为一致，连续执行可逐步回滚
 - [ ] 新会话直接 `/undo` 输出"本会话没有可回滚的写入记录。"
 - [ ] `-c` 恢复会话（`reason` 为 `startup`）时，只要恢复了读指纹就自动检测并提示，不需要手动 `/sync`；`new` 会清空记录
+- [ ] `/reload` 保留本会话的写入记录与快照（状态行写入计数不归零，`/undo` 仍可用）；`/resume`、`fork` 从会话条目恢复读指纹并检测
+- [ ] 重新 `read` 一个已标记为"已读变化"的文件后，状态行的已读变化立即归零，不需要手动 `/sync`
 - [ ] 回滚冲突时选择"不覆盖"后，快照不重复入栈（可回滚步数不变），后续 `/undo` 仍按一步一次生效
-- [ ] `node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts` 与 `test/session-start.test.ts` 全部通过
+- [ ] `node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts`、`test/session-start.test.ts`、`test/session-boundaries.test.ts` 全部通过
 ```
 
 ### T2
