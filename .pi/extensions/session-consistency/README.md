@@ -1,0 +1,96 @@
+# session-consistency
+
+会话一致性扩展：记录会话内的文件读写，恢复会话时检查"读过的文件是否已经变化"，并按次回滚本会话的写入。
+
+需求与验收条件见小组仓库 `docs/06-feature-proposal.md`；本文件说明已实现的部分（T1：入口、记录与回滚）。
+
+## 启用方式
+
+扩展位于项目目录 `.pi/extensions/session-consistency/index.ts`，在该项目里启动 Pi 即自动加载，无需构建、无需安装：
+
+```powershell
+node .\packages\coding-agent\dist\cli.js
+```
+
+启动信息中的 `[Extensions]` 出现 `session-consistency:dist` 即表示加载成功。
+
+## 命令
+
+| 命令 | 作用 |
+|---|---|
+| `/sync` | 打开或关闭一致性面板：上半区是已读文件的变化，下半区是本会话的写入记录 |
+| `/undo` | 回滚本会话最近一次 `write`/`edit`，可连续执行 |
+| `Ctrl+U` | 与 `/undo` 相同 |
+
+状态行常驻显示 `写入 N 文件 +X −Y · 已读变化 M`，随每次工具结果刷新。
+
+`Ctrl+U` 原本是 Pi 内置的 `app.tree.filter.userOnly`（会话树里只看用户消息）。需求文档要求用这个键，所以本扩展会接管它；启动时终端会打印一条 shortcut conflict 提示，属于预期行为。需要保留原内置功能时，改用 `/undo` 命令，或在 `.pi/config.json` 里改键位后再启动。
+
+## 会话边界
+
+`session_start` 的 `reason` 与处理方式（对应需求文档 4.5 节）：
+
+| `reason` | 场景 | 处理 |
+|---|---|---|
+| `startup` | 首次启动 | 从会话条目恢复读指纹（新会话为空），不检测 |
+| `startup` | `-c` 恢复上一次会话 | 恢复读指纹；恢复出的读指纹非空时立即检测、提示并弹面板（`-c` 不会传 `resume`） |
+| `resume` | `/resume` 切到另一会话 | 恢复该会话的读指纹，写入记录与快照清空，立即检测 |
+| `reload` | `/reload` 同进程重载 | **保留**内存里的写入记录与快照，重新比对一次磁盘 |
+| `fork` | 分叉会话 | 继承读指纹，写入记录与快照清空，立即检测 |
+| `new` | 新建会话 | 清空读指纹、写入记录、快照与面板 |
+
+重新 `read` 一个此前标记为"已读变化"的文件后，该文件的旧结论立即作废，状态行随之刷新，不需要手动 `/sync`。
+
+
+## 记录与回滚
+
+### 记录什么
+
+| 数据 | 触发 | 存放位置 | 生命周期 |
+|---|---|---|---|
+| `ReadFingerprint` 读指纹（路径、sha256、字节数、时间、工具调用 id） | `read` 工具成功后 | 会话自定义条目 `consistency/read` | 跨会话保留，用于恢复后检测 |
+| `WriteFact` 单次写入事实（路径、工具、替换处数、是否失败、增删行数） | `write`/`edit` 工具结果返回后 | 进程内存 | 本次运行 |
+| `SnapshotEntry` 写入快照（写入前内容、写入后内容） | `write`/`edit` 工具执行前 | 进程内存（栈） | 本次运行 |
+
+按路径聚合 `WriteFact` 得到面板里的 `ChangeRecord`；`SnapshotEntry` 与 `WriteFact` 通过 `factId` 关联，回滚时两者一起出栈，统计随之扣减。
+
+### 回滚的语义
+
+1. 取快照栈顶（最近一次成功写入）。
+2. 比较磁盘当前内容与快照的"写入后内容"：不一致说明文件在会话外被改过，弹出确认框；拒绝则把快照放回，不做任何修改。
+3. 一致则写回"写入前内容"；写入前文件不存在（新建文件）时删除该文件。
+4. 回滚完成后刷新该路径的读指纹：文件内容已经是写回的版本，避免下一次检测把"自己造成的过期"重复报出。
+
+### 已知边界
+
+- 只有本次运行内发生的写入可以回滚；恢复会话后快照栈为空，面板会显示"本会话没有可回滚的写入记录。"
+- 单文件超过 2 MB 或含二进制内容时不计算指纹，该文件不参与已读变化检测。
+- 本会话自己写过的文件不参与"已读变化"提示，其变化体现在"本会话写入"分区；外部删除仍会提示。
+- 面板中的 `+X −Y` 由写入前后内容做行级差异算出，与 `git diff --stat` 的口径在单文件、单次改动时一致。
+
+## 目录
+
+```text
+session-consistency/
+  index.ts      # 入口：事件订阅、命令与快捷键、回滚流程
+  ledger.ts     # 记录：读指纹、写入事实、快照栈、聚合与汇总
+  detect.ts     # 检测：指纹、行级差异、变化分类（T2 负责补齐边界与性能用例）
+  panel.ts      # 呈现：状态行、面板、回滚结果与冲突文案（T3 负责补齐格式细节）
+  test/         # 单元测试（node:test + tsx）
+```
+
+## 测试
+
+```powershell
+node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts .pi/extensions/session-consistency/test/session-start.test.ts .pi/extensions/session-consistency/test/session-boundaries.test.ts
+```
+
+当前共 15 项：
+
+| 文件 | 覆盖 |
+|---|---|
+| `ledger.test.ts` | 读指纹去重、写入事实聚合、快照出栈与取消、取消幂等、统计扣减、变化分类计数、会话重置 |
+| `session-start.test.ts` | `-c`（`startup`）恢复自动检测、新会话不检测、拒绝回滚不重复入栈 |
+| `session-boundaries.test.ts` | `reload` 保留写入与快照、`reload` 重新比对磁盘、`new` 清空、`resume`/`fork` 恢复读指纹、重新读取后状态刷新 |
+
+`test/harness.ts` 用假的 `pi` 与 `ctx` 驱动扩展，不启动 TUI。
