@@ -2,7 +2,7 @@
 
 会话一致性扩展：记录会话内的文件读写，恢复会话时检查"读过的文件是否已经变化"，并按次回滚本会话的写入。
 
-需求与验收条件见小组仓库 `docs/06-feature-proposal.md`；本文件说明已实现的部分（T1：入口、记录与回滚）。
+需求与验收条件见小组仓库 `docs/06-feature-proposal.md`。本文件说明记录、回滚与检测规则。
 
 ## 启用方式
 
@@ -68,13 +68,20 @@ node .\packages\coding-agent\dist\cli.js
 - 本会话自己写过的文件不参与"已读变化"提示，其变化体现在"本会话写入"分区；外部删除仍会提示。
 - 面板中的 `+X −Y` 由写入前后内容做行级差异算出，与 `git diff --stat` 的口径在单文件、单次改动时一致。
 
+## 检测规则
+
+- 用文件原始字节计算 SHA-256，并记录字节数。上限为 2 MiB（2,097,152 字节，含边界）。超限、含 NUL 字节、无效 UTF-8 或读取失败时跳过指纹。
+- 恢复会话或复查时，原路径不存在记为 `read-deleted`；指纹不同记为 `read-changed`；指纹相同记为 `read-unchanged`。原路径仍存在但当前无法取得指纹时，跳过该文件的分类；原读指纹保留供下次复查。
+- 返回结果优先列出已修改和已删除的文件。变化组与未变化组各自按读取时间倒序排列。
+- 行级统计将 CRLF 作为换行处理，末尾换行符本身不占一行。新建文件按内容计新增，写空按原内容计删除。大范围改动超出精确比较的计算量上限时，按每行出现次数估算，换序可能少计增删。
+
 ## 目录
 
 ```text
 session-consistency/
   index.ts      # 入口：事件订阅、命令与快捷键、回滚流程
   ledger.ts     # 记录：读指纹、写入事实、快照栈、聚合与汇总
-  detect.ts     # 检测：指纹、行级差异、变化分类（T2 负责补齐边界与性能用例）
+  detect.ts     # 检测：指纹、行级差异、变化分类
   panel.ts      # 呈现：状态行、面板、回滚结果与冲突文案（T3 负责补齐格式细节）
   test/         # 单元测试（node:test + tsx）
 ```
@@ -94,3 +101,11 @@ node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts 
 | `session-boundaries.test.ts` | `reload` 保留写入与快照、`reload` 重新比对磁盘、`new` 清空、`resume`/`fork` 恢复读指纹、重新读取后状态刷新 |
 
 `test/harness.ts` 用假的 `pi` 与 `ctx` 驱动扩展，不启动 TUI。
+
+### T2 检测测试
+
+```powershell
+node --import tsx --test .pi/extensions/session-consistency/test/detect.test.ts
+```
+
+检测测试覆盖指纹边界、行级统计与变化分类，并分别验证 200 个 4 KiB 文件和 500 个 200 KiB 文件的比对在 2 秒内完成。
