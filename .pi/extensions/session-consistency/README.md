@@ -2,7 +2,7 @@
 
 会话一致性扩展：记录会话内的文件读写，恢复会话时检查"读过的文件是否已经变化"，并按次回滚本会话的写入。
 
-需求与验收条件见小组仓库 `docs/06-feature-proposal.md`。本文件说明记录、回滚与检测规则。
+需求与验收条件见小组仓库 `docs/06-feature-proposal.md`。本文件说明记录、回滚、检测、面板与重读。
 
 ## 启用方式
 
@@ -19,6 +19,7 @@ node .\packages\coding-agent\dist\cli.js
 | 命令 | 作用 |
 |---|---|
 | `/sync` | 打开或关闭一致性面板：上半区是已读文件的变化，下半区是本会话的写入记录 |
+| `/refresh` | 重新检测磁盘，并追加一条用户消息让模型重读有变化的已读文件 |
 | `/undo` | 回滚本会话最近一次 `write`/`edit`，可连续执行 |
 | `Ctrl+U` | 与 `/undo` 相同 |
 
@@ -41,6 +42,17 @@ node .\packages\coding-agent\dist\cli.js
 
 重新 `read` 一个此前标记为"已读变化"的文件后，该文件的旧结论立即作废，状态行随之刷新，不需要手动 `/sync`。
 
+## 重读变化文件
+
+在 TUI 中输入 `/refresh`。扩展会先重新检查所有已读文件，再把 `read-changed` 和
+`read-deleted` 组装成一条用户消息交给模型。模型会重新读取仍然存在的文件，并基于最新内容回答。
+
+如果没有变化文件，会提示"没有需要重新读取的变化文件"。`/refresh` 只在交互式 TUI
+中可用；`print`、`json` 和 `rpc` 模式会提示"当前模式不支持"。
+
+```text
+已让模型重新读取 1 个变化文件：handoff.txt。
+```
 
 ## 记录与回滚
 
@@ -81,24 +93,29 @@ node .\packages\coding-agent\dist\cli.js
 session-consistency/
   index.ts      # 入口：事件订阅、命令与快捷键、回滚流程
   ledger.ts     # 记录：读指纹、写入事实、快照栈、聚合与汇总
-  detect.ts     # 检测：指纹、行级差异、变化分类
-  panel.ts      # 呈现：状态行、面板、回滚结果与冲突文案（T3 负责补齐格式细节）
+  detect.ts     # 检测：指纹、行级差异、变化分类（T2 已完成）
+  panel.ts      # 呈现：状态行、面板、回滚结果与冲突文案（T3 已完成）
+  refresh.ts    # 重读闭环：筛选变化文件并组装用户消息
   test/         # 单元测试（node:test + tsx）
 ```
 
 ## 测试
 
 ```powershell
-node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts .pi/extensions/session-consistency/test/session-start.test.ts .pi/extensions/session-consistency/test/session-boundaries.test.ts
+node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts .pi/extensions/session-consistency/test/session-start.test.ts .pi/extensions/session-consistency/test/session-boundaries.test.ts .pi/extensions/session-consistency/test/refresh.test.ts .pi/extensions/session-consistency/test/integration.test.ts .pi/extensions/session-consistency/test/panel.test.ts .pi/extensions/session-consistency/test/detect.test.ts
 ```
 
-当前共 15 项：
+当前共 49 项：
 
 | 文件 | 覆盖 |
 |---|---|
 | `ledger.test.ts` | 读指纹去重、写入事实聚合、快照出栈与取消、取消幂等、统计扣减、变化分类计数、会话重置 |
 | `session-start.test.ts` | `-c`（`startup`）恢复自动检测、新会话不检测、拒绝回滚不重复入栈 |
 | `session-boundaries.test.ts` | `reload` 保留写入与快照、`reload` 重新比对磁盘、`new` 清空、`resume`/`fork` 恢复读指纹、重新读取后状态刷新 |
+| `refresh.test.ts` | 变化筛选、路径去重、重读消息内容 |
+| `integration.test.ts` | 正常读写、恢复检测、回滚冲突、A2 三步回滚、A3 边界、空会话与非 TUI 降级 |
+| `panel.test.ts` | 状态行、面板分区、列宽对齐、长路径截断和回滚文案（T3） |
+| `detect.test.ts` | 指纹边界、行级统计、变化分类和两个性能样本（T2） |
 
 `test/harness.ts` 用假的 `pi` 与 `ctx` 驱动扩展，不启动 TUI。
 
