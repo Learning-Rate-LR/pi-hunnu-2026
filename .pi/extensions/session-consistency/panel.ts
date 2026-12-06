@@ -1,18 +1,17 @@
+import { visibleWidth } from "@earendil-works/pi-tui";
 import type { ChangeRecord, DriftItem } from "./types.ts";
 
 const PATH_COLUMN_WIDTH = 34;
 const LABEL_COLUMN_WIDTH = 16;
 
-function width(value: string): number {
-	return [...value].reduce((sum, char) => sum + (char.charCodeAt(0) > 0x2e80 ? 2 : 1), 0);
-}
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 function fit(value: string, budget: number): string {
 	let result = "";
-	for (const char of value) {
-		budget -= width(char);
+	for (const { segment } of segmenter.segment(value)) {
+		budget -= visibleWidth(segment);
 		if (budget < 0) break;
-		result += char;
+		result += segment;
 	}
 	return result;
 }
@@ -20,22 +19,29 @@ function fit(value: string, budget: number): string {
 /** 长路径中间截断，保留文件名与末尾两级目录 */
 export function truncatePath(path: string, max = 60): string {
 	if (max <= 0) return "";
-	if (width(path) <= max) return path;
+	if (visibleWidth(path) <= max) return path;
 	const segments = path.split("/");
 	for (let count = Math.min(3, segments.length); count >= 1; count--) {
 		const tail = segments.slice(-count).join("/");
-		const budget = max - width(tail);
+		const budget = max - visibleWidth(tail);
 		if (budget < 2) continue;
 		const head = fit(segments.slice(0, -count).join("/"), budget - 3);
 		return head ? `${head}/…/${tail}` : `…/${tail}`;
 	}
 	const filename = segments.at(-1) ?? "";
-	const suffix = [...fit([...filename].reverse().join(""), max - 1)].reverse().join("");
+	const segmentsFromEnd = Array.from(segmenter.segment(filename), ({ segment }) => segment).reverse();
+	let suffix = "";
+	let budget = max - 1;
+	for (const segment of segmentsFromEnd) {
+		budget -= visibleWidth(segment);
+		if (budget < 0) break;
+		suffix = segment + suffix;
+	}
 	return `…${suffix}`;
 }
 
 function pad(value: string, columns: number): string {
-	return value + " ".repeat(Math.max(0, columns - width(value)));
+	return value + " ".repeat(Math.max(0, columns - visibleWidth(value)));
 }
 
 function renderPathColumn(path: string): string {
@@ -76,8 +82,8 @@ function renderWriteSection(records: readonly ChangeRecord[]): string[] {
 		calls: `${record.calls} 次`,
 		delta: `+${record.added} −${record.removed}`,
 	}));
-	const callsWidth = rows.reduce((max, row) => Math.max(max, width(row.calls) + 2), 8);
-	const deltaWidth = rows.reduce((max, row) => Math.max(max, width(row.delta) + 2), 0);
+	const callsWidth = rows.reduce((max, row) => Math.max(max, visibleWidth(row.calls) + 2), 8);
+	const deltaWidth = rows.reduce((max, row) => Math.max(max, visibleWidth(row.delta) + 2), 0);
 	const calls = records.reduce((sum, item) => sum + item.calls, 0);
 	const failures = records.reduce((sum, item) => sum + item.failures, 0);
 	const lines = [

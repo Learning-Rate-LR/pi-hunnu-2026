@@ -47,6 +47,29 @@ test("面板：路径排序，中文列及失败次数对齐", () => {
 	assert.equal(records[0].path, "中文.ts");
 });
 
+test("面板：组合重音和 ZWJ emoji 的数值及失败列对齐", () => {
+	const paths = [
+		{ path: "ascii.ts", columns: 8 },
+		{ path: "中文.ts", columns: 7 },
+		{ path: "Cafe\u0301.ts", columns: 7 },
+		{ path: "👩‍💻.ts", columns: 5 },
+	];
+	const records = paths.map(({ path }) => record(path, { removed: 1, failures: 1 }));
+	const lines = renderPanel({ drift: [], reads: 0, records, baseline: "base" });
+	for (const { path, columns } of paths) {
+		const prefix = `  ${path}`;
+		const line = lines.find((row) => row.startsWith(prefix));
+		assert.ok(line, path);
+		assert.equal(line.slice(prefix.length), `${" ".repeat(34 - columns)}edit   1 次    +1 −1  失败 1 次`, path);
+	}
+});
+
+test("截断：文件名后缀保留完整字素", () => {
+	assert.equal(truncatePath("prefix/e\u0301", 2), "…e\u0301");
+	assert.equal(truncatePath("prefix/👩‍💻", 3), "…👩‍💻");
+	assert.equal(truncatePath("prefix/👩‍💻", 2), "…");
+});
+
 test("面板：按需求第 4.4 节对齐，删除行带读取时间", () => {
 	const drift: DriftItem[] = [
 		{ path: "demo/notes.md", kind: "read-deleted", readAt: new Date(2026, 11, 3, 11, 38).getTime() },
