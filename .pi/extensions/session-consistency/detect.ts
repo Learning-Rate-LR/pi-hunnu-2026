@@ -1,16 +1,10 @@
+import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { DriftItem, ReadFingerprint } from "./types.ts";
 
-/**
- * 检测模块占位实现（T2 负责替换与补测试）。
- *
- * 当前实现覆盖需求文档 4.3 的判定条件与 5.4 的体积上限，
- * T2 的交付是在此基础上补齐边界用例、性能用例与 2 MB/二进制规则。
- */
-
-/** 单文件指纹体积上限：超过则不再计算，面板标注为不可检测 */
+/** 单文件指纹体积上限，超出则跳过。 */
 export const MAX_FINGERPRINT_BYTES = 2 * 1024 * 1024;
 
 export interface Fingerprint {
@@ -31,16 +25,39 @@ export function absolutePath(cwd: string, path: string): string {
 
 /** 计算文件指纹；文件不存在、超过上限或含二进制内容时返回 null */
 export function fingerprintFile(filePath: string): Fingerprint | null {
-	if (!existsSync(filePath)) return null;
-	let buffer: Buffer;
+	return probeFingerprint(filePath) ?? null;
+}
+
+/** 缺失时返回 undefined，存在但跳过检测时返回 null。 */
+function probeFingerprint(filePath: string): Fingerprint | undefined | null {
 	try {
-		buffer = readFileSync(filePath);
-	} catch {
+		const fd = openSync(filePath, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+		try {
+			const stat = fstatSync(fd);
+			if (!stat.isFile() || stat.size > MAX_FINGERPRINT_BYTES) return null;
+
+			// 多预留一个字节，以识别读取期间增长到上限以上的文件。
+			const buffer = Buffer.allocUnsafe(stat.size + 1);
+			let size = 0;
+			while (size < buffer.length) {
+				const count = readSync(fd, buffer, size, buffer.length - size, null);
+				if (count === 0) break;
+				size += count;
+			}
+			if (size !== stat.size) return null;
+
+			const bytes = buffer.subarray(0, size);
+			if (bytes.includes(0) || !isUtf8(bytes)) return null;
+			return { hash: createHash("sha256").update(bytes).digest("hex"), size };
+		} finally {
+			closeSync(fd);
+		}
+	} catch (error) {
+		if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) {
+			return undefined;
+		}
 		return null;
 	}
-	if (buffer.length > MAX_FINGERPRINT_BYTES) return null;
-	if (buffer.includes(0)) return null;
-	return { hash: createHash("sha256").update(buffer).digest("hex"), size: buffer.length };
 }
 
 /** 读取文件文本；不存在返回 null，读失败返回 undefined 以便与"空文件"区分 */
@@ -92,7 +109,7 @@ export function diffStat(before: string | null, after: string | null): { added: 
 }
 
 function lcsLength(left: string[], right: string[]): number {
-	// 规模过大时退化为"按行集合估算"，避免 O(n*m) 的内存占用
+	// 规模过大时按每行的出现次数估算，以限制 LCS 的计算耗时。
 	if (left.length * right.length > 4_000_000) {
 		const counter = new Map<string, number>();
 		for (const line of left) counter.set(line, (counter.get(line) ?? 0) + 1);
@@ -125,17 +142,13 @@ function lcsLength(left: string[], right: string[]): number {
 export function classifyDrift(reads: readonly ReadFingerprint[], cwd: string): DriftItem[] {
 	const items: DriftItem[] = [];
 	for (const read of reads) {
-		const target = absolutePath(cwd, read.path);
-		if (!existsSync(target)) {
+		const current = probeFingerprint(absolutePath(cwd, read.path));
+		if (current === undefined) {
 			items.push({ path: read.path, kind: "read-deleted", readAt: read.at });
 			continue;
 		}
-		const current = fingerprintFile(target);
-		if (!current) {
-			// 无法计算指纹（超过上限或二进制）：按未变化处理，避免误报
-			items.push({ path: read.path, kind: "read-unchanged", readAt: read.at });
-			continue;
-		}
+		// 只有成功取得指纹才能判断内容变化，跳过不可检测的文件。
+		if (current === null) continue;
 		items.push({
 			path: read.path,
 			kind: current.hash === read.hash ? "read-unchanged" : "read-changed",
@@ -143,7 +156,8 @@ export function classifyDrift(reads: readonly ReadFingerprint[], cwd: string): D
 		});
 	}
 	return items.sort((a, b) => {
-		if (a.kind !== b.kind) return a.kind === "read-unchanged" ? 1 : -1;
-		return b.readAt - a.readAt;
+		const aUnchanged = Number(a.kind === "read-unchanged");
+		const bUnchanged = Number(b.kind === "read-unchanged");
+		return aUnchanged - bUnchanged || b.readAt - a.readAt;
 	});
 }
