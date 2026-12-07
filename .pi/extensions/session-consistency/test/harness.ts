@@ -9,6 +9,7 @@ export function createHarness() {
 	const handlers = new Map<string, Handler[]>();
 	const commands = new Map<string, Handler>();
 	const appended: Array<{ customType: string; data: unknown }> = [];
+	const sentUserMessages: Array<{ content: unknown; options: unknown }> = [];
 	const pi = {
 		on(name: string, handler: Handler) {
 			const list = handlers.get(name) ?? [];
@@ -18,6 +19,9 @@ export function createHarness() {
 		},
 		appendEntry(customType: string, data: unknown) {
 			appended.push({ customType, data });
+		},
+		sendUserMessage(content: unknown, options?: unknown) {
+			sentUserMessages.push({ content, options });
 		},
 		registerCommand(name: string, definition: { handler: Handler }) {
 			commands.set(name, definition.handler);
@@ -32,16 +36,23 @@ export function createHarness() {
 		for (const handler of handlers.get(name) ?? []) await handler(event, ctx);
 	}
 
-	return { emit, commands, appended };
+	return { emit, commands, appended, sentUserMessages };
 }
 
-export function createCtx(cwd: string, sessionEntries: unknown[], answer: { value: boolean }) {
+export function createCtx(
+	cwd: string,
+	sessionEntries: unknown[],
+	answer: { value: boolean },
+	options: { mode?: "tui" | "rpc" | "json" | "print"; idle?: boolean } = {},
+) {
 	const statuses = new Map<string, string>();
 	const widgets = new Map<string, unknown>();
 	const notes: string[] = [];
 	const ctx = {
 		cwd,
+		mode: options.mode ?? "tui",
 		hasUI: true,
+		isIdle: () => options.idle ?? true,
 		sessionManager: { getEntries: () => sessionEntries },
 		ui: {
 			setStatus: (key: string, value: string) => {
@@ -83,6 +94,21 @@ export function editEvents(path: string, oldText: string, newText: string, toolC
 			toolName: "edit",
 			toolCallId,
 			input: { path, edits: [{ oldText, newText }] },
+			isError: false,
+			result: "",
+		},
+	};
+}
+
+/** 构造一次 write 的 tool_call + tool_result 事件对 */
+export function writeEvents(path: string, content: string, toolCallId = "write-1") {
+	return {
+		call: { type: "tool_call", toolName: "write", toolCallId, input: { path, content } },
+		result: {
+			type: "tool_result",
+			toolName: "write",
+			toolCallId,
+			input: { path, content },
 			isError: false,
 			result: "",
 		},

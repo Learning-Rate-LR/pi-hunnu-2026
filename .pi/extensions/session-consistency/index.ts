@@ -28,9 +28,11 @@ import {
 	renderConflictPrompt,
 	renderNoUndo,
 	renderPanel,
+	renderRefreshResult,
 	renderStatus,
 	renderUndoResult,
 } from "./panel.ts";
+import { buildRefreshMessage, pickDriftTargets } from "./refresh.ts";
 import { PANEL_KEY, READ_ENTRY_TYPE, STATUS_KEY, type ReadFingerprint } from "./types.ts";
 
 interface PendingWrite {
@@ -233,6 +235,30 @@ export default function (pi: ExtensionAPI) {
 			}
 			runDetection(ctx);
 			syncPanel(ctx, true);
+		},
+	});
+
+	// ---- /refresh ----
+	pi.registerCommand("refresh", {
+		description: "让模型重新读取磁盘上已经变化的已读文件",
+		handler: async (_args, ctx) => {
+			if (ctx.mode !== "tui") {
+				const message = "当前模式不支持 /refresh，请在交互式 TUI 中运行。";
+				ctx.ui.notify(message, "warning");
+				if (ctx.mode === "print" || ctx.mode === "json") console.error(message);
+				return;
+			}
+			runDetection(ctx);
+			const targets = pickDriftTargets(ledger.drift);
+			if (targets.length === 0) {
+				ctx.ui.notify("没有需要重新读取的变化文件。", "info");
+				return;
+			}
+			pi.sendUserMessage(
+				buildRefreshMessage(targets),
+				ctx.isIdle() ? undefined : { deliverAs: "followUp" },
+			);
+			ctx.ui.notify(renderRefreshResult(targets.map((item) => item.path)), "info");
 		},
 	});
 
