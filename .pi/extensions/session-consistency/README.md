@@ -121,10 +121,10 @@ session-consistency/
 ## 测试
 
 ```powershell
-node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts .pi/extensions/session-consistency/test/session-start.test.ts .pi/extensions/session-consistency/test/session-boundaries.test.ts .pi/extensions/session-consistency/test/refresh.test.ts .pi/extensions/session-consistency/test/integration.test.ts .pi/extensions/session-consistency/test/ux.test.ts .pi/extensions/session-consistency/test/bridge.test.ts .pi/extensions/session-consistency/test/panel.test.ts .pi/extensions/session-consistency/test/detect.test.ts
+node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts .pi/extensions/session-consistency/test/session-start.test.ts .pi/extensions/session-consistency/test/session-boundaries.test.ts .pi/extensions/session-consistency/test/refresh.test.ts .pi/extensions/session-consistency/test/integration.test.ts .pi/extensions/session-consistency/test/ux.test.ts .pi/extensions/session-consistency/test/bridge.test.ts .pi/extensions/session-consistency/test/scenario-complex.test.ts .pi/extensions/session-consistency/test/panel.test.ts .pi/extensions/session-consistency/test/detect.test.ts
 ```
 
-当前共 58 项：
+当前共 59 项：
 
 | 文件 | 覆盖 |
 |---|---|
@@ -135,6 +135,7 @@ node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts 
 | `integration.test.ts` | 正常读写、恢复检测、回滚冲突、A2 三步回滚、A3 边界、空会话与非 TUI 降级 |
 | `ux.test.ts` | 恢复时确认框（是/否）、`before_agent_start` 注入提醒与空场景、`/refresh` 后不重复注入、F5 与 `/refresh` 一致 |
 | `bridge.test.ts` | 状态导出、命令只消费一次、面板文案 |
+| `scenario-complex.test.ts` | 综合场景：读两个文件、改一个、新建一个、回滚两次，退出后一改一删，恢复检测、注入提醒、重读后降为 1、`/refresh` 只带已删除文件、冲突回滚拒绝与确认 |
 | `panel.test.ts` | 状态行、面板分区、列宽对齐、长路径截断和回滚文案（T3） |
 | `detect.test.ts` | 指纹边界、行级统计、变化分类和两个性能样本（T2） |
 
