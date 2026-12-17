@@ -69,12 +69,15 @@ public class PanelWin32 {
             "--no-default-browser-check"
         )
         # Edge 的应用窗口有最小尺寸限制，--window-size 可能被放大；这里再用 Win32 把它压回小面板尺寸
-        for ($i = 0; $i -lt 24; $i++) {
+        $win = $null
+        for ($i = 0; $i -lt 40; $i++) {
             Start-Sleep -Milliseconds 250
-            $win = Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like "*会话*" } | Select-Object -First 1
-            if ($win) { break }
+            $win = Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like "*会话*" -or $_.MainWindowTitle -like "*127.0.0.1*" } | Select-Object -First 1
+            if ($win -and $win.MainWindowTitle -like "*会话*") { break }
         }
         if ($win) {
+            [PanelWin32]::MoveWindow($win.MainWindowHandle, $left, 50, $w, $h, $true) | Out-Null
+            Start-Sleep -Milliseconds 600
             [PanelWin32]::MoveWindow($win.MainWindowHandle, $left, 50, $w, $h, $true) | Out-Null
             [PanelWin32]::SetForegroundWindow($win.MainWindowHandle) | Out-Null
         }
