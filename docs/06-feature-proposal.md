@@ -131,7 +131,7 @@ PS> git diff --stat
 | 重读变化文件 | 自动提醒（默认开启） | 恢复会话后、以及每轮对话开始前，检测到已读变化且模型尚未重读时 | 会话中出现一条重读提醒，模型据此重新 `read` | `before_agent_start` 返回 `message` |
 | 重读变化文件 | 确认框（默认开启） | 恢复会话时检测到已读变化 | 弹出确认框「有 N 个已读文件在磁盘上发生了变化，是否让模型重新读取？」 | `ctx.ui.confirm`、`sendUserMessage` |
 | 重读变化文件 | `/refresh`、`F5` | 用户输入命令或按键 | 会话中追加一条用户消息，模型重新读取并回答 | `registerCommand`、`registerShortcut`、`sendUserMessage` |
-| 桌面面板（可选） | 环境变量 `PI_CONSISTENCY_BRIDGE=1` 启动，配 `tools/consistency-panel.ps1` 与 `tools/panel-server.mjs` | 随 Pi 常驻，500 ms 刷新 | 屏幕右侧 Edge 应用窗口：渐变配色、猫脸动画、一致性进度条、可折叠会话树、动效按钮、明暗主题 | `bridge.ts` 写状态 JSON、读命令 JSON；面板服务只监听 `127.0.0.1:17321` |
+| 桌面面板（可选） | 环境变量 `PI_CONSISTENCY_BRIDGE=1` 启动，配 `tools/consistency-panel.ps1` 与 `tools/panel-server.mjs` | 随 Pi 常驻，500 ms 刷新 | 屏幕右侧约 480×600 的 Edge 应用小窗：渐变配色、猫脸动画、一致性进度条、可折叠会话树、动效按钮、明暗主题 | `bridge.ts` 写状态 JSON、读命令 JSON；面板服务只监听 `127.0.0.1:17321` |
 
 交互原则：用户不记住任何命令也能用——恢复会话时由确认框询问（一键决定），平时由每轮对话前的自动检查把重读提醒交给模型；`/refresh` 与 `F5` 保留为手动入口。命令均为无参数形式；`/undo` 支持连续执行，每次回滚一步。
 

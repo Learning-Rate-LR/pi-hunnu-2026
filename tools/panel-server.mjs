@@ -120,6 +120,59 @@ button.act::after { content: ""; position: absolute; inset: 0; background: radia
 button.act.clicked::after { opacity: 1; }
 button.act .ico { margin-right: 3px; }
 .footer { font-size: 10px; color: var(--muted); text-align: center; opacity: .8; line-height: 1.5; }
+
+/* compact layout: fits a 346x560 window */
+.wrap { max-width: 420px; width: calc(100vw - 20px); gap: 8px; margin: 0 auto; }
+body { padding: 6px; font-size: 12px; }
+.card { padding: 10px; border-radius: 14px; box-shadow: 0 6px 18px rgba(5,8,30,.3); }
+header.card { gap: 8px; }
+.avatar { width: 40px; height: 40px; }
+.title { font-size: 14px; }
+.sub { font-size: 10px; }
+.online { font-size: 10px; gap: 4px; }
+.dot { width: 7px; height: 7px; }
+.theme { padding: 3px 7px; font-size: 11px; border-radius: 8px; }
+.stats { gap: 6px; }
+.stat { padding: 6px 4px; border-radius: 10px; }
+.stat .v { font-size: 16px; }
+.stat .k { font-size: 9px; margin-top: 1px; }
+.status-line { padding: 4px 8px; font-size: 11px; margin-top: 6px; border-radius: 8px; }
+.progress-head { font-size: 11px; margin-bottom: 4px; }
+.bar { height: 7px; }
+.tree-root { font-size: 12px; padding: 2px 0; }
+.branch { margin-left: 10px; padding-left: 8px; }
+.branch-head { font-size: 11px; padding: 3px 0 2px; }
+.branch-head b { font-size: 11px; }
+.leaf { font-size: 11px; padding: 3px 6px; gap: 5px; border-radius: 7px; }
+.leaf .meta { font-size: 9px; }
+.pill { font-size: 9px; padding: 1px 5px; }
+.empty { font-size: 10.5px; padding: 2px 2px 0 4px; }
+.msg { font-size: 10.5px; min-height: 14px; }
+.buttons { gap: 6px; }
+button.act { padding: 8px 4px; font-size: 11px; border-radius: 10px; }
+button.act .ico { margin-right: 2px; }
+.footer { font-size: 9px; }
+.stats, .buttons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 560px) {
+  #onlineText { display: none; }
+  .sub { display: none; }
+  .title { font-size: 13px; }
+  button.act { font-size: 10.5px; white-space: nowrap; padding: 8px 2px; }
+  .pill { white-space: nowrap; }
+}
+@media (max-width: 470px) {
+  .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .stat { padding: 5px 2px; }
+  .stat .v { font-size: 13px; }
+  .stat .k { font-size: 8px; }
+  .buttons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  button.act { padding: 9px 2px; font-size: 10.5px; }
+  .leaf { flex-wrap: wrap; row-gap: 2px; }
+  .leaf .name { flex: 1 1 calc(100% - 70px); }
+  .leaf .meta { order: 3; flex: 1 1 100%; padding-left: 2px; }
+  header.card { flex-wrap: wrap; }
+  .online { margin-left: 0; }
+}
 </style>
 </head>
 <body>
@@ -189,6 +242,11 @@ button.act .ico { margin-right: 3px; }
   if (location.search.indexOf("theme=light") >= 0) {
     document.body.classList.add("light");
     $("theme").textContent = "深色";
+  }
+  if (location.search.indexOf("debug") >= 0) {
+    setInterval(function () {
+      document.title = "w=" + window.innerWidth + " d=" + document.documentElement.clientWidth + " s=" + document.body.scrollWidth;
+    }, 400);
   }
 
   function setOnline(ok) {
