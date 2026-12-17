@@ -26,14 +26,16 @@ export function createHarness() {
 		registerCommand(name: string, definition: { handler: Handler }) {
 			commands.set(name, definition.handler);
 		},
-		registerShortcut(_key: unknown, definition: { handler: Handler }) {
-			commands.set("ctrl+u", definition.handler);
+		registerShortcut(key: unknown, definition: { handler: Handler }) {
+			commands.set(String(key), definition.handler);
 		},
 	};
 	registerConsistency(pi as unknown as ExtensionAPI);
 
-	async function emit(name: string, event: unknown, ctx: unknown): Promise<void> {
-		for (const handler of handlers.get(name) ?? []) await handler(event, ctx);
+	async function emit(name: string, event: unknown, ctx: unknown): Promise<unknown[]> {
+		const results: unknown[] = [];
+		for (const handler of handlers.get(name) ?? []) results.push(await handler(event, ctx));
+		return results;
 	}
 
 	return { emit, commands, appended, sentUserMessages };
