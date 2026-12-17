@@ -1,5 +1,6 @@
 import { existsSync, unlinkSync, writeFileSync } from "node:fs";
-import { execSync } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
+import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Key } from "@earendil-works/pi-tui";
 import {
@@ -80,6 +81,31 @@ export default function (pi: ExtensionAPI) {
 	let lastMessage = "";
 	let currentCtx: ExtensionContext | undefined;
 	let lastBridgeSeq = 0;
+	let panelLaunched = false;
+
+	/** 在真实 Pi 的 TUI 里第一次进入会话时自动拉起右侧小面板（测试与 -p 模式不启动） */
+	function autoLaunchPanel(ctx: ExtensionContext): void {
+		if (panelLaunched) return;
+		if (process.env.PI_CONSISTENCY_AUTOPANEL === "0") return;
+		if (process.env.NODE_TEST_CONTEXT) return;
+		const entry = process.argv[1] ?? "";
+		if (!entry.includes("coding-agent")) return;
+		if (ctx.mode !== "tui" || !ctx.hasUI) return;
+		const launcher = join(ctx.cwd, "tools", "consistency-panel.ps1");
+		if (!existsSync(launcher)) return;
+		panelLaunched = true;
+		process.env.PI_CONSISTENCY_BRIDGE = "1";
+		try {
+			const child = spawn(
+				"powershell.exe",
+				["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", launcher],
+				{ stdio: "ignore" },
+			);
+			child.unref();
+		} catch {
+			// 自动面板失败不影响扩展本身
+		}
+	}
 
 	function publishState(): void {
 		if (!bridgeEnabled()) return;
@@ -257,6 +283,7 @@ export default function (pi: ExtensionAPI) {
 	// ---- 会话边界 ----
 	pi.on("session_start", async (event, ctx) => {
 		baseline = readBaseline(ctx.cwd);
+		autoLaunchPanel(ctx);
 		if (event.reason === "reload") {
 			// /reload 是同进程重载同一会话：写入记录与快照还在内存里，必须保留，
 			// 只重新比对一次磁盘（需求文档 4.5 节）。
