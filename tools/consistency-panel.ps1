@@ -49,16 +49,35 @@ if ($edge) {
     try {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
+        Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class PanelWin32 {
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int t, bool repaint);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+}
+"@
         $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-        $left = $area.Right - 490
+        $w = 480; $h = 600
+        $left = $area.Right - $w - 14
         if ($left -lt 0) { $left = 80 }
         Start-Process -FilePath $edge -ArgumentList @(
             "--app=$url",
-            "--window-size=470,1000",
-            "--window-position=$left,40",
+            "--window-size=$w,$h",
+            "--window-position=$left,50",
             "--no-first-run",
             "--no-default-browser-check"
         )
+        # Edge 的应用窗口有最小尺寸限制，--window-size 可能被放大；这里再用 Win32 把它压回小面板尺寸
+        for ($i = 0; $i -lt 24; $i++) {
+            Start-Sleep -Milliseconds 250
+            $win = Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like "*会话*" } | Select-Object -First 1
+            if ($win) { break }
+        }
+        if ($win) {
+            [PanelWin32]::MoveWindow($win.MainWindowHandle, $left, 50, $w, $h, $true) | Out-Null
+            [PanelWin32]::SetForegroundWindow($win.MainWindowHandle) | Out-Null
+        }
         Write-Host "panel opened at $url"
         exit 0
     } catch {
