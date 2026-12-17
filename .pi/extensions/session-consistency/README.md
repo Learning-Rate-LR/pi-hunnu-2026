@@ -31,6 +31,19 @@ node .\packages\coding-agent\dist\cli.js
 
 `Ctrl+U` 原本是 Pi 内置的 `app.tree.filter.userOnly`（会话树里只看用户消息）。需求文档要求用这个键，所以本扩展会接管它；启动时终端会打印一条 shortcut conflict 提示，属于预期行为。需要保留原内置功能时，改用 `/undo` 命令，或在 `.pi/config.json` 里改键位后再启动。`F5` 未被 Pi 内置快捷键占用。
 
+## 桌面面板（可选）
+
+扩展可以把当前状态写到临时文件，由屏幕右侧的小窗口实时显示（猫脸小人与三组数据），窗口上有三个按钮：撤销一步、重读变化、切换面板。
+
+启用方式：启动 Pi 前设置环境变量 `PI_CONSISTENCY_BRIDGE=1`，再运行面板脚本：
+
+```powershell
+$env:PI_CONSISTENCY_BRIDGE = "1"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\consistency-panel.ps1
+```
+
+桥接细节：扩展每 400 毫秒读一次命令文件，面板每 500 毫秒读一次状态文件；两个文件都在 `%TEMP%` 下（`pi-session-consistency-state.json` 与 `pi-session-consistency-cmd.json`），不监听端口。没有设置该环境变量时桥接关闭，测试不受影响。
+
 ## 会话边界
 
 `session_start` 的 `reason` 与处理方式（对应需求文档 4.5 节）：
@@ -100,16 +113,19 @@ session-consistency/
   detect.ts     # 检测：指纹、行级差异、变化分类（T2 已完成）
   panel.ts      # 呈现：状态行、面板、回滚结果与冲突文案（T3 已完成）
   refresh.ts    # 重读闭环：筛选变化文件并组装用户消息
+  bridge.ts     # 外部面板桥：写状态 JSON、读命令 JSON
   test/         # 单元测试（node:test + tsx）
 ```
+
+仓库根目录的 `tools/consistency-panel.ps1` 是配套的桌面面板（可选）。
 
 ## 测试
 
 ```powershell
-node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts .pi/extensions/session-consistency/test/session-start.test.ts .pi/extensions/session-consistency/test/session-boundaries.test.ts .pi/extensions/session-consistency/test/refresh.test.ts .pi/extensions/session-consistency/test/integration.test.ts .pi/extensions/session-consistency/test/ux.test.ts .pi/extensions/session-consistency/test/panel.test.ts .pi/extensions/session-consistency/test/detect.test.ts
+node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts .pi/extensions/session-consistency/test/session-start.test.ts .pi/extensions/session-consistency/test/session-boundaries.test.ts .pi/extensions/session-consistency/test/refresh.test.ts .pi/extensions/session-consistency/test/integration.test.ts .pi/extensions/session-consistency/test/ux.test.ts .pi/extensions/session-consistency/test/bridge.test.ts .pi/extensions/session-consistency/test/panel.test.ts .pi/extensions/session-consistency/test/detect.test.ts
 ```
 
-当前共 55 项：
+当前共 58 项：
 
 | 文件 | 覆盖 |
 |---|---|
@@ -119,6 +135,7 @@ node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts 
 | `refresh.test.ts` | 变化筛选、路径去重、重读消息内容 |
 | `integration.test.ts` | 正常读写、恢复检测、回滚冲突、A2 三步回滚、A3 边界、空会话与非 TUI 降级 |
 | `ux.test.ts` | 恢复时确认框（是/否）、`before_agent_start` 注入提醒与空场景、`/refresh` 后不重复注入、F5 与 `/refresh` 一致 |
+| `bridge.test.ts` | 状态导出、命令只消费一次、面板文案 |
 | `panel.test.ts` | 状态行、面板分区、列宽对齐、长路径截断和回滚文案（T3） |
 | `detect.test.ts` | 指纹边界、行级统计、变化分类和两个性能样本（T2） |
 

@@ -32,6 +32,7 @@ import {
 	renderStatus,
 	renderUndoResult,
 } from "./panel.ts";
+import { buildExternalState, bridgeEnabled, readNewCommand, writeExternalState } from "./bridge.ts";
 import { buildRefreshMessage, pickDriftTargets } from "./refresh.ts";
 import { PANEL_KEY, READ_ENTRY_TYPE, STATUS_KEY, type DriftItem, type ReadFingerprint } from "./types.ts";
 
@@ -75,9 +76,26 @@ export default function (pi: ExtensionAPI) {
 	let panelVisible = false;
 	/** 刚发过重读请求时置位：下一轮 before_agent_start 不再重复注入提醒 */
 	let suppressAutoReminder = false;
+	// 外部桌面面板（bridge.ts）：只有设置了 PI_CONSISTENCY_BRIDGE=1 才启用，测试默认关闭
+	let lastMessage = "";
+	let currentCtx: ExtensionContext | undefined;
+	let lastBridgeSeq = 0;
+
+	function publishState(): void {
+		if (!bridgeEnabled()) return;
+		writeExternalState(buildExternalState(ledger, lastMessage));
+	}
+
+	function note(ctx: ExtensionContext, message: string, level: "info" | "warning" | "error" = "info"): void {
+		lastMessage = message;
+		ctx.ui.notify(message, level);
+		publishState();
+	}
 
 	function refreshStatus(ctx: ExtensionContext): void {
+		currentCtx = ctx;
 		ctx.ui.setStatus(STATUS_KEY, renderStatus(summarize(ledger)));
+		publishState();
 	}
 
 	function syncPanel(ctx: ExtensionContext, show: boolean): void {
@@ -112,7 +130,7 @@ export default function (pi: ExtensionAPI) {
 		if (changed.length > 0) {
 			syncPanel(ctx, true);
 			if (options.notify !== false) {
-				ctx.ui.notify(`已读文件中有 ${changed.length} 个在磁盘上发生变化，输入 /sync 查看详情。`, "warning");
+				note(ctx, `已读文件中有 ${changed.length} 个在磁盘上发生变化，输入 /sync 查看详情。`, "warning");
 			}
 		}
 		return drift;
@@ -125,7 +143,7 @@ export default function (pi: ExtensionAPI) {
 			buildRefreshMessage(targets),
 			ctx.isIdle() ? undefined : { deliverAs: "followUp" },
 		);
-		ctx.ui.notify(renderRefreshResult(targets.map((item) => item.path)), "info");
+		note(ctx, renderRefreshResult(targets.map((item) => item.path)), "info");
 	}
 
 	/** 恢复会话后检测一次；有变化且处于 TUI 时用确认框让用户一键决定是否重读 */
@@ -145,14 +163,14 @@ export default function (pi: ExtensionAPI) {
 	async function refreshNow(ctx: ExtensionContext): Promise<void> {
 		if (ctx.mode !== "tui") {
 			const message = "当前模式不支持 /refresh，请在交互式 TUI 中运行。";
-			ctx.ui.notify(message, "warning");
+			note(ctx, message, "warning");
 			if (ctx.mode === "print" || ctx.mode === "json") console.error(message);
 			return;
 		}
 		runDetection(ctx);
 		const targets = pickDriftTargets(ledger.drift);
 		if (targets.length === 0) {
-			ctx.ui.notify("没有需要重新读取的变化文件。", "info");
+			note(ctx, "没有需要重新读取的变化文件。", "info");
 			return;
 		}
 		sendRefresh(ctx, targets);
@@ -290,7 +308,7 @@ export default function (pi: ExtensionAPI) {
 		description: "显示会话一致性面板：已读文件的变化与本会话写入记录",
 		handler: async (_args, ctx) => {
 			if (!ctx.hasUI) {
-				ctx.ui.notify(renderStatus(summarize(ledger)), "info");
+				note(ctx, renderStatus(summarize(ledger)), "info");
 				return;
 			}
 			if (panelVisible) {
@@ -321,7 +339,7 @@ export default function (pi: ExtensionAPI) {
 	async function undoLast(ctx: ExtensionContext): Promise<void> {
 		const candidate = peekLastWrite(ledger);
 		if (!candidate) {
-			ctx.ui.notify(renderNoUndo(), "info");
+			note(ctx, renderNoUndo(), "info");
 			return;
 		}
 		const { snapshot, fact } = candidate;
@@ -332,7 +350,7 @@ export default function (pi: ExtensionAPI) {
 			const confirmed = await ctx.ui.confirm("回滚确认", renderConflictPrompt(snapshot.path));
 			if (!confirmed) {
 				cancelUndo(ledger, snapshot, fact);
-				ctx.ui.notify("已取消回滚。", "info");
+				note(ctx, "已取消回滚。", "info");
 				return;
 			}
 		}
@@ -365,7 +383,7 @@ export default function (pi: ExtensionAPI) {
 		}
 		const added = fact?.added ?? 0;
 		const removed = fact?.removed ?? 0;
-		ctx.ui.notify(renderUndoResult(snapshot.path, added, removed, ledger.snapshots.length), "info");
+		note(ctx, renderUndoResult(snapshot.path, added, removed, ledger.snapshots.length), "info");
 		runDetection(ctx);
 		refreshStatus(ctx);
 		if (panelVisible) syncPanel(ctx, true);
@@ -384,4 +402,23 @@ export default function (pi: ExtensionAPI) {
 			await undoLast(ctx);
 		},
 	});
+
+	// ---- 外部桌面面板的命令桥（仅 PI_CONSISTENCY_BRIDGE=1 时启用）----
+	if (bridgeEnabled()) {
+		const timer = setInterval(async () => {
+			if (!currentCtx) return;
+			const command = readNewCommand(lastBridgeSeq);
+			if (!command) return;
+			lastBridgeSeq = command.seq;
+			if (command.command === "undo") {
+				await undoLast(currentCtx);
+			} else if (command.command === "refresh") {
+				await refreshNow(currentCtx);
+			} else if (command.command === "toggle") {
+				runDetection(currentCtx);
+				syncPanel(currentCtx, !panelVisible);
+			}
+		}, 400);
+		timer.unref();
+	}
 }
