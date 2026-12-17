@@ -11,10 +11,12 @@ import {
 	firstUserMessageText,
 	formatStamp,
 	formatWhen,
+	projectLabel,
 	renderBundleForImport,
 	searchSessions,
 	sessionOptionLabel,
 	sessionTitle,
+	truncateText,
 	type ContextBundle,
 	type SessionSummaryLike,
 } from "./context.ts";
@@ -34,6 +36,42 @@ export interface ContextCommandState {
 export interface ContextCommandDeps {
 	state: () => ContextCommandState;
 	gitInfo?: (cwd: string) => { branch?: string; commit?: string };
+	/** 上下文状态发生变化（命名、导出、导入等）后通知外部面板刷新 */
+	changed?: () => void;
+}
+
+/** 桌面小面板使用的会话条目 */
+export interface ExternalSessionInfo {
+	path: string;
+	project: string;
+	title: string;
+	when: string;
+	messageCount: number;
+	current: boolean;
+	sameProject: boolean;
+	snippet?: string;
+}
+
+/** 桌面小面板使用的上下文包条目 */
+export interface ExternalBundleInfo {
+	name: string;
+	project: string;
+	when: string;
+	conversations: number;
+	readFiles: number;
+}
+
+/** 导出给桌面小面板的上下文档（带在 bridge.ts 的状态 JSON 的 context 字段里） */
+export interface ExternalContextState {
+	sessionId: string;
+	sessionName: string;
+	sessionTitle: string;
+	project: string;
+	cwd: string;
+	messageCount: number;
+	sessions: ExternalSessionInfo[];
+	bundles: ExternalBundleInfo[];
+	search?: { keyword: string; results: ExternalSessionInfo[] };
 }
 
 const MAX_PICKER_ROWS = 60;
@@ -84,7 +122,7 @@ function currentSessionName(ctx: ExtensionContext): string | undefined {
 	}
 }
 
-function readBranch(ctx: ExtensionCommandContext): readonly unknown[] {
+function readBranch(ctx: ExtensionContext): readonly unknown[] {
 	try {
 		const branch = ctx.sessionManager.getBranch();
 		if (Array.isArray(branch)) return branch;
@@ -105,7 +143,7 @@ function parseChoiceIndex(choice: string | undefined): number {
 	return Number(match[1]) - 1;
 }
 
-async function listProjectSessions(ctx: ExtensionCommandContext): Promise<SessionSummaryLike[]> {
+async function listProjectSessions(ctx: ExtensionContext): Promise<SessionSummaryLike[]> {
 	const root = process.env[SESSIONS_ROOT_ENV]?.trim();
 	if (root) {
 		const all = await SessionManager.listAll(root);
@@ -140,6 +178,120 @@ async function switchToSession(ctx: ExtensionCommandContext, session: SessionSum
 	} catch (error) {
 		ctx.ui.notify(`切换会话失败：${error instanceof Error ? error.message : String(error)}`, "error");
 	}
+}
+
+function toExternalSession(
+	session: SessionSummaryLike,
+	options: { currentPath: string; sameProject: boolean; snippet?: string },
+): ExternalSessionInfo {
+	const info: ExternalSessionInfo = {
+		path: session.path,
+		project: projectLabel(session.cwd),
+		title: sessionTitle(session),
+		when: formatWhen(session.modified),
+		messageCount: session.messageCount,
+		current: Boolean(options.currentPath) && samePath(session.path, options.currentPath),
+		sameProject: options.sameProject,
+	};
+	if (options.snippet) info.snippet = truncateText(options.snippet, 50);
+	return info;
+}
+
+function countSessionMessages(entries: readonly unknown[]): number {
+	let count = 0;
+	for (const raw of entries) {
+		if (!raw || typeof raw !== "object") continue;
+		if ((raw as { type?: unknown }).type === "message") count++;
+	}
+	return count;
+}
+
+/** 汇总桌面小面板需要的上下文数据：当前会话、可切换的会话、上下文包与搜索结果 */
+export async function buildExternalContext(
+	ctx: ExtensionContext,
+	options: { searchKeyword?: string } = {},
+): Promise<ExternalContextState> {
+	let projectSessions: SessionSummaryLike[] = [];
+	let allSessions: SessionSummaryLike[] = [];
+	try {
+		projectSessions = await listProjectSessions(ctx);
+	} catch {
+		projectSessions = [];
+	}
+	try {
+		allSessions = await listAllSessions();
+	} catch {
+		allSessions = [];
+	}
+	const currentPath = currentSessionFile(ctx);
+	const branch = readBranch(ctx);
+	const sessionName = currentSessionName(ctx)?.trim() ?? "";
+	const title = sessionName || sessionTitle({ firstMessage: firstUserMessageText(branch) ?? "" });
+	const messageCount = countSessionMessages(branch);
+	const currentInfo: ExternalSessionInfo = {
+		path: currentPath,
+		project: projectLabel(ctx.cwd),
+		title,
+		when: formatWhen(new Date()),
+		messageCount,
+		current: true,
+		sameProject: true,
+	};
+	const projectItems = projectSessions
+		.filter((session) => !samePath(session.path, currentPath))
+		.slice(0, 4)
+		.map((session) => toExternalSession(session, { currentPath, sameProject: true }));
+	const otherSeen = new Set<string>();
+	const otherItems: ExternalSessionInfo[] = [];
+	for (const session of allSessions) {
+		if (samePath(session.cwd, ctx.cwd)) continue;
+		if (otherSeen.has(session.path)) continue;
+		otherSeen.add(session.path);
+		otherItems.push(toExternalSession(session, { currentPath, sameProject: false }));
+		if (otherItems.length >= 4) break;
+	}
+	const bundles: ExternalBundleInfo[] = listStoredBundles()
+		.slice(0, 6)
+		.map((bundle) => ({
+			name: bundle.name,
+			project: projectLabel(bundle.source.cwd),
+			when: formatWhen(bundle.exportedAt),
+			conversations: bundle.conversation.length,
+			readFiles: bundle.readFiles.length,
+		}));
+	const state: ExternalContextState = {
+		sessionId: currentSessionId(ctx),
+		sessionName,
+		sessionTitle: title,
+		project: projectLabel(ctx.cwd),
+		cwd: ctx.cwd,
+		messageCount,
+		sessions: [currentInfo, ...projectItems, ...otherItems],
+		bundles,
+	};
+	const keyword = options.searchKeyword?.trim();
+	if (keyword) {
+		const searchable = [...allSessions];
+		const seen = new Set(searchable.map((session) => session.path));
+		for (const session of projectSessions) {
+			if (!seen.has(session.path)) {
+				searchable.push(session);
+				seen.add(session.path);
+			}
+		}
+		const matches = searchSessions(searchable, keyword).slice(0, 6);
+		state.search = {
+			keyword,
+			results: matches.map((match) =>
+				toExternalSession(match.session, {
+					currentPath,
+					sameProject: samePath(match.session.cwd, ctx.cwd),
+					snippet: match.snippet,
+				}),
+			),
+		};
+	}
+	return state;
 }
 
 export function registerContextCommands(
@@ -257,6 +409,25 @@ export function registerContextCommands(
 		await pickSession(ctx, sessions, "选择要切换的会话（全部项目）", { showProject: true });
 	}
 
+	async function switchPathFlow(ctx: ExtensionCommandContext, pathArg: string): Promise<void> {
+		const path = pathArg.trim();
+		if (!path) {
+			ctx.ui.notify("缺少要切换的会话路径。", "warning");
+			return;
+		}
+		if (!isTui(ctx)) {
+			ctx.ui.notify("会话切换需要在交互式 TUI 中运行。", "warning");
+			return;
+		}
+		const sessions = await listAllSessions();
+		const target = sessions.find((session) => samePath(session.path, path));
+		if (!target) {
+			ctx.ui.notify("找不到要切换的会话，可能已经被删除或移动。", "warning");
+			return;
+		}
+		await switchToSession(ctx, target);
+	}
+
 	async function searchFlow(ctx: ExtensionCommandContext, keywordArg: string): Promise<void> {
 		let keyword = keywordArg.trim();
 		if (!keyword) {
@@ -322,6 +493,7 @@ export function registerContextCommands(
 			`${action}上下文包 ${bundle.name}（${bundle.conversation.length} 条对话、读取 ${bundle.readFiles.length} 个文件、写入 ${bundle.writes.length} 个文件）。文件：${file}`,
 			"info",
 		);
+		deps.changed?.();
 	}
 
 	async function importFlow(ctx: ExtensionCommandContext, queryArg: string): Promise<void> {
@@ -366,6 +538,7 @@ export function registerContextCommands(
 			`已导入上下文包 ${picked.name}（${picked.conversation.length} 条对话、读取 ${picked.readFiles.length} 个文件）。下一轮对话起生效。`,
 			"info",
 		);
+		deps.changed?.();
 	}
 
 	async function nameFlow(ctx: ExtensionCommandContext, titleArg: string): Promise<void> {
@@ -382,6 +555,7 @@ export function registerContextCommands(
 		}
 		pi.setSessionName(title);
 		ctx.ui.notify(`已命名当前会话：${title}`, "info");
+		deps.changed?.();
 	}
 
 	pi.registerCommand("ctx", {
@@ -442,6 +616,9 @@ export function registerContextCommands(
 					case "name":
 					case "rename":
 						await nameFlow(ctx, rest);
+						return;
+					case "switch":
+						await switchPathFlow(ctx, rest);
 						return;
 					default:
 						ctx.ui.notify(`未知子命令：${sub}。\n\n${HELP_LINES.join("\n")}`, "warning");

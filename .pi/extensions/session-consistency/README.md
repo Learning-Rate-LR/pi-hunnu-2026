@@ -72,13 +72,23 @@ Pi 默认的会话是按工作目录存放的，终端里要换项目只能退�
 
 扩展可以把当前状态写到临时文件，由一个常驻屏幕右侧的小窗口实时显示。面板是网页版（Edge 应用窗口），窗口约 480×600（窄屏自动换行、按钮收成三列小按钮）；渐变配色、猫脸动画、一致性进度条、可折叠的会话活动树（新的读写会自动展开并滑入）、悬停/点击动效的按钮、明暗主题切换。窗口上的三个按钮：撤销一步、重读变化、切换面板。
 
+面板下方还有一个可折叠的“上下文管理”卡片，把 `/ctx` 的常用操作搬到了小窗口里，不需要在终端输入命令：
+
+- 顶部显示当前会话 id 与标题，右侧 × 个上下文包；卡片标题可点击折叠/展开。
+- 会话名称输入框 + “命名”：按回车或点按钮，等价于 `/ctx name <标题>`。
+- 会话列表（点击切换）：第一行是当前会话（标“当前”），后面是本项目最近会话与其他项目最近会话；点击某一行等价于执行 `/ctx switch <会话文件路径>`，由扩展校验路径后再切换。
+- 搜索框 + “搜索”：输入关键字回车或点按钮，在所有项目的会话消息中搜索，结果显示在下方并带匹配片段；点击结果切换会话。清空关键字再搜索可收起结果。
+- 导出输入框 + “导出”：填写上下文包名称（留空自动命名），等价于 `/ctx export <名称>`；导出后包出现在下方。
+- 上下文包列表（点击导入）：点击某个包等价于 `/ctx import <名称>`，注入到当前会话。
+- 上下文卡片的数据和操作都来自扩展的桥接状态：扩展把当前会话、可切换会话、上下文包与搜索结果写进状态 JSON 的 `context` 字段；面板按钮写带 `payload` 的命令（`rename`、`switch-session`、`search`、`export`、`import`），扩展通过 `/ctx` 命令处理，因此 TUI 里的提示、会话切换和上下文注入行为与手工输入命令一致。
+
 启用方式：在项目里正常启动 Pi 的交互界面（`node .\packages\coding-agent\dist\cli.js`），扩展在第一次 `session_start` 时会自动设置桥接、拉起面板服务并打开右侧小面板，**不需要手动运行任何脚本**。若不想自动打开，启动前设置环境变量 `PI_CONSISTENCY_AUTOPANEL=0`；也可以手动运行启动器：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\consistency-panel.ps1
 ```
 
-启动器会拉起 `tools/panel-server.mjs`（只监听 `127.0.0.1:17321`，可用 `PI_CONSISTENCY_PANEL_PORT` 改端口），再用 Edge 的应用模式打开 `http://127.0.0.1:17321`；面板窗口已经存在时不会重复开窗。桥接细节：扩展每 400 毫秒读一次命令文件，页面每 500 毫秒轮询状态文件；两个文件都在 `%TEMP%` 下（`pi-session-consistency-state.json` 与 `pi-session-consistency-cmd.json`）。
+启动器会拉起 `tools/panel-server.mjs`（只监听 `127.0.0.1:17321`，可用 `PI_CONSISTENCY_PANEL_PORT` 改端口），再用 Edge 的应用模式打开 `http://127.0.0.1:17321`；面板窗口已经存在时不会重复开窗。桥接细节：扩展每 400 毫秒读一次命令文件，页面每 500 毫秒轮询状态文件；两个文件都在 `%TEMP%` 下（`pi-session-consistency-state.json` 与 `pi-session-consistency-cmd.json`）。如果更新了面板代码而小窗口还是旧界面，关闭该小窗口并重新启动 Pi（或结束占用 17321 端口的 `node` 进程后重跑启动器），面板服务会重新提供新版页面。
 
 ## 会话边界
 
@@ -164,7 +174,7 @@ session-consistency/
 node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts .pi/extensions/session-consistency/test/session-start.test.ts .pi/extensions/session-consistency/test/session-boundaries.test.ts .pi/extensions/session-consistency/test/refresh.test.ts .pi/extensions/session-consistency/test/integration.test.ts .pi/extensions/session-consistency/test/ux.test.ts .pi/extensions/session-consistency/test/bridge.test.ts .pi/extensions/session-consistency/test/scenario-complex.test.ts .pi/extensions/session-consistency/test/scenario-multiline.test.ts .pi/extensions/session-consistency/test/panel.test.ts .pi/extensions/session-consistency/test/detect.test.ts .pi/extensions/session-consistency/test/context.test.ts
 ```
 
-当前共 67 项：
+当前共 68 项：
 
 | 文件 | 覆盖 |
 |---|---|
@@ -174,12 +184,12 @@ node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts 
 | `refresh.test.ts` | 变化筛选、路径去重、重读消息内容 |
 | `integration.test.ts` | 正常读写、恢复检测、回滚冲突、A2 三步回滚、A3 边界、空会话与非 TUI 降级 |
 | `ux.test.ts` | 恢复时确认框（是/否）、`before_agent_start` 注入提醒与空场景、`/refresh` 后不重复注入、F5 与 `/refresh` 一致 |
-| `bridge.test.ts` | 状态导出、命令只消费一次、面板文案 |
+| `bridge.test.ts` | 状态导出、命令只消费一次、面板文案、上下文档随状态导出、命令带 payload 参数 |
 | `scenario-complex.test.ts` | 综合场景：读两个文件、改一个、新建一个、回滚两次，退出后一改一删，恢复检测、注入提醒、重读后降为 1、`/refresh` 只带已删除文件、冲突回滚拒绝与确认 |
 | `scenario-multiline.test.ts` | 多行改动与多次回滚：write 改两行加一行、一次 edit 两处替换、连续五次 `/undo`；多次重读：`/refresh` 有目标、无目标、再次外部改动后自动提醒 |
 | `panel.test.ts` | 状态行、面板分区、列宽对齐、长路径截断和回滚文案（T3） |
 | `detect.test.ts` | 指纹边界、行级统计、变化分类和两个性能样本（T2） |
-| `context.test.ts` | 会话标题/选项标签/搜索片段、对话提取与上下文包渲染、上下文包存储、`/ctx name`/`help`、`/ctx export`/`import` 跨项目交接、`/ctx sessions`/`all`/`search` 切换与上下文面板 |
+| `context.test.ts` | 会话标题/选项标签/搜索片段、对话提取与上下文包渲染、上下文包存储、`/ctx name`/`help`、`/ctx export`/`import` 跨项目交接、`/ctx sessions`/`all`/`search`/`switch` 切换、上下文面板与桌面小面板用的上下文档 |
 
 `test/harness.ts` 用假的 `pi` 与 `ctx` 驱动扩展，不启动 TUI。
 

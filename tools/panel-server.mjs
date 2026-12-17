@@ -121,6 +121,34 @@ button.act.clicked::after { opacity: 1; }
 button.act .ico { margin-right: 3px; }
 .footer { font-size: 10px; color: var(--muted); text-align: center; opacity: .8; line-height: 1.5; }
 
+/* context management card */
+.ctx-head { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; font-size: 13px; font-weight: 700; padding: 2px 0; }
+.ctx-head .caret { display: inline-block; width: 12px; font-size: 10px; transition: transform .25s; }
+.ctx-card.collapsed .caret { transform: rotate(-90deg); }
+.ctx-head .ctx-sub { margin-left: auto; font-size: 10.5px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-label { font-size: 11px; color: var(--muted); margin: 10px 0 4px; display: flex; align-items: center; gap: 6px; }
+.ctx-row { display: flex; gap: 6px; margin-top: 8px; }
+.ctx-input { flex: 1; min-width: 0; background: rgba(255,255,255,.08); border: 1px solid var(--line); color: var(--text); border-radius: 9px; padding: 7px 9px; font-size: 11.5px; outline: none; font-family: inherit; }
+.ctx-input::placeholder { color: var(--muted); opacity: .8; }
+.ctx-input:focus { border-color: rgba(110,231,183,.55); }
+body.light .ctx-input { background: rgba(255,255,255,.6); }
+.ctx-btn { flex: none; border: none; border-radius: 9px; padding: 7px 11px; font-size: 11.5px; font-weight: 700; color: #fff; cursor: pointer; background: linear-gradient(135deg, #0ea5e9, #22d3ee); box-shadow: 0 5px 12px rgba(34,211,238,.25); transition: transform .15s, filter .2s; }
+.ctx-btn:hover { transform: translateY(-1px); filter: brightness(1.08); }
+.ctx-btn:active { transform: scale(.97); }
+.ctx-btn.export { background: linear-gradient(135deg, #6366f1, #8b5cf6); box-shadow: 0 5px 12px rgba(99,102,241,.25); }
+.ctx-list { display: flex; flex-direction: column; gap: 4px; max-height: 118px; overflow-y: auto; margin-top: 4px; padding-right: 2px; }
+.ctx-list::-webkit-scrollbar { width: 5px; }
+.ctx-list::-webkit-scrollbar-thumb { background: var(--line); border-radius: 99px; }
+.ctx-item { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 9px; background: rgba(255,255,255,.04); cursor: pointer; transition: background .2s, transform .2s, border-color .2s; }
+.ctx-item:hover { background: rgba(255,255,255,.1); transform: translateX(2px); border-color: rgba(110,231,183,.35); }
+.ctx-item.current { cursor: default; border-color: rgba(110,231,183,.45); }
+.ctx-item.current:hover { transform: none; }
+.ctx-item .row1 { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.ctx-item .title { flex: 1; min-width: 0; font-size: 11.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-item .meta { font-size: 9.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-item .snippet { font-size: 9.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-empty { font-size: 10.5px; color: var(--muted); padding: 2px 4px; }
+
 /* compact layout: fits a 346x560 window */
 .wrap { max-width: 420px; width: calc(100vw - 20px); gap: 8px; margin: 0 auto; }
 body { padding: 6px; font-size: 12px; }
@@ -152,6 +180,17 @@ header.card { gap: 8px; }
 button.act { padding: 8px 4px; font-size: 11px; border-radius: 10px; }
 button.act .ico { margin-right: 2px; }
 .footer { font-size: 9px; }
+.ctx-head { font-size: 12px; padding: 0; }
+.ctx-head .ctx-sub { font-size: 9.5px; }
+.ctx-label { font-size: 10px; margin: 7px 0 3px; }
+.ctx-row { gap: 5px; margin-top: 6px; }
+.ctx-input { font-size: 10.5px; padding: 5px 7px; border-radius: 8px; }
+.ctx-btn { font-size: 10.5px; padding: 5px 8px; border-radius: 8px; }
+.ctx-list { max-height: 92px; gap: 3px; }
+.ctx-item { padding: 4px 6px; border-radius: 8px; }
+.ctx-item .title { font-size: 10.5px; }
+.ctx-item .meta, .ctx-item .snippet { font-size: 9px; }
+.ctx-empty { font-size: 10px; }
 .stats, .buttons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 560px) {
   #onlineText { display: none; }
@@ -230,6 +269,33 @@ button.act .ico { margin-right: 2px; }
     </div>
     <div class="footer" id="footer">撤销：可回滚 0 步 · 变化 0 个 · 按钮点击后由 Pi 执行</div>
   </section>
+
+  <section class="card ctx-card" id="ctxCard" style="display:none">
+    <div class="ctx-head" id="ctxHead">
+      <span class="caret">▾</span><b>上下文管理</b>
+      <span class="pill ok" id="ctxPill">0 个包</span>
+      <span class="ctx-sub" id="ctxSessionLine">等待会话…</span>
+    </div>
+    <div class="node-body" id="ctxBody">
+      <div class="ctx-row">
+        <input class="ctx-input" id="ctxNameInput" maxlength="60" placeholder="会话名称，回车保存" />
+        <button class="ctx-btn" id="btnCtxName">命名</button>
+      </div>
+      <div class="ctx-label">会话（点击切换）</div>
+      <div class="ctx-list" id="ctxSessions"></div>
+      <div class="ctx-row">
+        <input class="ctx-input" id="ctxSearchInput" maxlength="60" placeholder="搜索会话内容" />
+        <button class="ctx-btn" id="btnCtxSearch">搜索</button>
+      </div>
+      <div class="ctx-list" id="ctxSearchResults" style="display:none"></div>
+      <div class="ctx-row">
+        <input class="ctx-input" id="ctxExportInput" maxlength="60" placeholder="上下文包名称（留空自动命名）" />
+        <button class="ctx-btn export" id="btnCtxExport">导出</button>
+      </div>
+      <div class="ctx-label">上下文包（点击导入）</div>
+      <div class="ctx-list" id="ctxBundles"></div>
+    </div>
+  </section>
 </div>
 <script>
 (function () {
@@ -255,11 +321,15 @@ button.act .ico { margin-right: 2px; }
     $("onlineText").textContent = ok ? "已连接" : "未连接";
   }
 
-  async function send(command, button) {
+  async function send(command, payload, button) {
     try {
-      await fetch("/api/cmd", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ command: command }) });
-      button.classList.add("clicked");
-      setTimeout(function () { button.classList.remove("clicked"); }, 420);
+      var body = { command: command };
+      if (payload) body.payload = payload;
+      await fetch("/api/cmd", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (button) {
+        button.classList.add("clicked");
+        setTimeout(function () { button.classList.remove("clicked"); }, 420);
+      }
     } catch (e) {
       setOnline(false);
     }
@@ -269,6 +339,57 @@ button.act .ico { margin-right: 2px; }
     var isNew = !seenKeys[key];
     newMap[key] = true;
     return '<div class="leaf' + (isNew ? " enter" : "") + '">' + html + "</div>";
+  }
+
+  function ctxSessionHtml(s, withSnippet) {
+    var cls = "ctx-item" + (s.current ? " current" : "");
+    var badge = s.current ? '<span class="pill ok">当前</span>' : '<span class="pill">' + ESC(s.project || "") + "</span>";
+    var meta = (s.sameProject ? "本项目" : (s.project || "其他项目")) + " · " + (s.when || "") + " · " + (s.messageCount || 0) + " 条";
+    return '<div class="' + cls + '" data-path="' + encodeURIComponent(s.path || "") + '" title="' + ESC(meta) + '">' +
+      '<div class="row1">' + badge + '<span class="title">' + ESC(s.title || "空会话") + "</span></div>" +
+      '<div class="meta">' + ESC(meta) + "</div>" +
+      (withSnippet && s.snippet ? '<div class="snippet">匹配：' + ESC(s.snippet) + "</div>" : "") +
+      "</div>";
+  }
+
+  function renderContext(context) {
+    if (!context) {
+      $("ctxCard").style.display = "none";
+      return;
+    }
+    $("ctxCard").style.display = "";
+    var bundles = context.bundles || [];
+    $("ctxPill").textContent = bundles.length + " 个包";
+    $("ctxSessionLine").textContent = "会话 " + String(context.sessionId || "").slice(0, 8) + " · " + (context.sessionTitle || "未命名");
+
+    var nameInput = $("ctxNameInput");
+    if (document.activeElement !== nameInput) nameInput.value = context.sessionName || "";
+
+    var sessions = context.sessions || [];
+    var html = "";
+    sessions.forEach(function (s) { html += ctxSessionHtml(s, false); });
+    $("ctxSessions").innerHTML = html || '<div class="ctx-empty">还没有其它会话</div>';
+
+    var search = context.search;
+    var resultsEl = $("ctxSearchResults");
+    if (search && search.keyword) {
+      resultsEl.style.display = "";
+      var res = search.results || [];
+      var rhtml = "";
+      res.forEach(function (s) { rhtml += ctxSessionHtml(s, true); });
+      resultsEl.innerHTML = rhtml || '<div class="ctx-empty">没有匹配的会话</div>';
+    } else {
+      resultsEl.style.display = "none";
+      resultsEl.innerHTML = "";
+    }
+
+    var bhtml = "";
+    bundles.forEach(function (b) {
+      bhtml += '<div class="ctx-item" data-bundle="' + encodeURIComponent(b.name || "") + '" title="点击导入这个上下文包">' +
+        '<div class="row1"><span class="pill ok">导入</span><span class="title">' + ESC(b.name || "") + "</span></div>" +
+        '<div class="meta">' + ESC((b.project || "") + " · " + (b.when || "") + " · " + (b.conversations || 0) + " 条对话 · " + (b.readFiles || 0) + " 个文件") + "</div></div>";
+    });
+    $("ctxBundles").innerHTML = bhtml || '<div class="ctx-empty">还没有上下文包，导出后会出现在这里</div>';
   }
 
   function render(state) {
@@ -337,6 +458,7 @@ button.act .ico { margin-right: 2px; }
     $("btnUndo").disabled = undoable === 0;
     $("btnRefresh").disabled = drift.length === 0;
     seenKeys = newKeys;
+    renderContext(state.context);
   }
 
   async function tick() {
@@ -363,9 +485,49 @@ button.act .ico { margin-right: 2px; }
   bindGroup("branchReads", "readsBody", "reads");
   bindGroup("branchWrites", "writesBody", "writes");
 
-  $("btnUndo").addEventListener("click", function () { send("undo", this); });
-  $("btnRefresh").addEventListener("click", function () { send("refresh", this); });
-  $("btnToggle").addEventListener("click", function () { send("toggle", this); });
+  $("btnUndo").addEventListener("click", function () { send("undo", null, this); });
+  $("btnRefresh").addEventListener("click", function () { send("refresh", null, this); });
+  $("btnToggle").addEventListener("click", function () { send("toggle", null, this); });
+
+  var ctxCollapsed = false;
+  $("ctxHead").addEventListener("click", function () {
+    ctxCollapsed = !ctxCollapsed;
+    $("ctxCard").classList.toggle("collapsed", ctxCollapsed);
+  });
+  $("ctxSessions").addEventListener("click", function (e) {
+    var item = e.target.closest(".ctx-item");
+    if (!item) return;
+    var path = decodeURIComponent(item.getAttribute("data-path") || "");
+    if (path) send("switch-session", { path: path }, null);
+  });
+  $("ctxSearchResults").addEventListener("click", function (e) {
+    var item = e.target.closest(".ctx-item");
+    if (!item) return;
+    var path = decodeURIComponent(item.getAttribute("data-path") || "");
+    if (path) send("switch-session", { path: path }, null);
+  });
+  $("ctxBundles").addEventListener("click", function (e) {
+    var item = e.target.closest(".ctx-item");
+    if (!item) return;
+    var name = decodeURIComponent(item.getAttribute("data-bundle") || "");
+    if (name) send("import", { name: name }, null);
+  });
+  function sendRename() {
+    var name = $("ctxNameInput").value.trim();
+    if (name) send("rename", { name: name }, $("btnCtxName"));
+  }
+  function sendSearch() {
+    send("search", { keyword: $("ctxSearchInput").value.trim() }, $("btnCtxSearch"));
+  }
+  function sendExport() {
+    send("export", { name: $("ctxExportInput").value.trim() }, $("btnCtxExport"));
+  }
+  $("btnCtxName").addEventListener("click", sendRename);
+  $("ctxNameInput").addEventListener("keydown", function (e) { if (e.key === "Enter") sendRename(); });
+  $("btnCtxSearch").addEventListener("click", sendSearch);
+  $("ctxSearchInput").addEventListener("keydown", function (e) { if (e.key === "Enter") sendSearch(); });
+  $("btnCtxExport").addEventListener("click", sendExport);
+  $("ctxExportInput").addEventListener("keydown", function (e) { if (e.key === "Enter") sendExport(); });
 
   document.querySelectorAll("button.act").forEach(function (b) {
     b.addEventListener("pointermove", function (e) {
@@ -419,12 +581,31 @@ const server = http.createServer((req, res) => {
 			try {
 				const parsed = JSON.parse(data || "{}");
 				const command = typeof parsed.command === "string" ? parsed.command : "";
-				if (command !== "undo" && command !== "refresh" && command !== "toggle") {
+				const allowed = new Set([
+					"undo",
+					"refresh",
+					"toggle",
+					"search",
+					"switch-session",
+					"rename",
+					"export",
+					"import",
+				]);
+				if (!allowed.has(command)) {
 					res.writeHead(400, { "content-type": "application/json" });
 					res.end(JSON.stringify({ ok: false, error: "unknown command" }));
 					return;
 				}
-				writeFileSync(CMD, JSON.stringify({ seq: Date.now(), command }), "utf8");
+				const record = { seq: Date.now(), command };
+				const source = parsed.payload && typeof parsed.payload === "object" && !Array.isArray(parsed.payload) ? parsed.payload : null;
+				if (source) {
+					const payload = {};
+					for (const key of ["path", "name", "keyword"]) {
+						if (typeof source[key] === "string") payload[key] = source[key].slice(0, 2048);
+					}
+					if (Object.keys(payload).length > 0) record.payload = payload;
+				}
+				writeFileSync(CMD, JSON.stringify(record), "utf8");
 				res.writeHead(200, { "content-type": "application/json" });
 				res.end(JSON.stringify({ ok: true }));
 			} catch {

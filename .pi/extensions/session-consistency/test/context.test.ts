@@ -19,7 +19,7 @@ import {
 	type SessionSummaryLike,
 } from "../context.ts";
 import { BUNDLE_DIR_ENV, findStoredBundle, listStoredBundles, parseStoredBundle, saveBundle } from "../context-store.ts";
-import { SESSIONS_ROOT_ENV } from "../context-commands.ts";
+import { SESSIONS_ROOT_ENV, buildExternalContext } from "../context-commands.ts";
 
 test("会话标题、选项标签与搜索：名称优先，搜索消息内容并生成片段", () => {
 	const when = new Date("2026-12-17T08:30:00.000Z");
@@ -381,6 +381,22 @@ test("/ctx sessions、/ctx all、/ctx search 与上下文面板：列出并切�
 
 		await command("search 绝对不存在的词", current.ctx);
 		assert.ok(current.notes.some((note) => note.includes("没有找到包含“绝对不存在的词”的会话")));
+
+		// 桌面小面板使用的上下文档：当前会话排第一，包含本项目和其他项目会话、搜索结果
+		const board = await buildExternalContext(current.ctx, { searchKeyword: "独有词" });
+		assert.equal(board.project, "alpha");
+		assert.equal(board.sessionId, "current-a");
+		assert.equal(board.sessions[0].current, true);
+		assert.equal(board.sessions[0].path, sessionA2);
+		assert.ok(board.sessions.some((session) => session.title === "旧会话" && session.sameProject));
+		assert.ok(board.sessions.some((session) => session.title === "跨项目会话" && !session.sameProject));
+		assert.equal(board.search?.keyword, "独有词");
+		assert.equal(board.search?.results.length, 1);
+		assert.match(board.search?.results[0].snippet ?? "", /独有词/);
+
+		// 面板点击会话时使用 /ctx switch <路径>
+		await command(`switch ${sessionA1}`, current.ctx);
+		assert.equal(current.switchPaths.at(-1), sessionA1);
 
 		// 上下文面板：显示当前会话、最近会话与命令提示，再执行一次 /ctx 关闭
 		await command("show", current.ctx);
