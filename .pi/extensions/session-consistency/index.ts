@@ -80,7 +80,8 @@ export default function (pi: ExtensionAPI) {
 	// 外部桌面面板（bridge.ts）：只有设置了 PI_CONSISTENCY_BRIDGE=1 才启用，测试默认关闭
 	let lastMessage = "";
 	let currentCtx: ExtensionContext | undefined;
-	let lastBridgeSeq = 0;
+	// 用启动时刻作为起点：面板在 Pi 启动前留下的旧命令（seq 更小）不会被执行
+	let lastBridgeSeq = Date.now();
 	let panelLaunched = false;
 
 	/** 在真实 Pi 的 TUI 里第一次进入会话时自动拉起右侧小面板（测试与 -p 模式不启动） */
@@ -430,9 +431,12 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	// ---- 外部桌面面板的命令桥（仅 PI_CONSISTENCY_BRIDGE=1 时启用）----
-	if (bridgeEnabled()) {
+	// ---- 外部桌面面板的命令桥：轮询一直挂上，是否启用每轮再判断 ----
+	// 注意：不能在这里用 bridgeEnabled() 做一次性判断——面板由扩展在 session_start 里自动拉起，
+	// 那个时刻才把 PI_CONSISTENCY_BRIDGE 置为 1；如果加载时就跳过 setInterval，按钮会被写入却没人读。
+	{
 		const timer = setInterval(async () => {
+			if (!bridgeEnabled()) return;
 			if (!currentCtx) return;
 			const command = readNewCommand(lastBridgeSeq);
 			if (!command) return;
