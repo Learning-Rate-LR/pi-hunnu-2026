@@ -136,7 +136,7 @@ body.light .ctx-input { background: rgba(255,255,255,.6); }
 .ctx-btn:hover { transform: translateY(-1px); filter: brightness(1.08); }
 .ctx-btn:active { transform: scale(.97); }
 .ctx-btn.export { background: linear-gradient(135deg, #6366f1, #8b5cf6); box-shadow: 0 5px 12px rgba(99,102,241,.25); }
-.ctx-list { display: flex; flex-direction: column; gap: 4px; max-height: 118px; overflow-y: auto; margin-top: 4px; padding-right: 2px; }
+.ctx-list { display: flex; flex-direction: column; gap: 4px; max-height: 152px; overflow-y: auto; margin-top: 4px; padding-right: 2px; }
 .ctx-list::-webkit-scrollbar { width: 5px; }
 .ctx-list::-webkit-scrollbar-thumb { background: var(--line); border-radius: 99px; }
 .ctx-item { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 9px; background: rgba(255,255,255,.04); cursor: pointer; transition: background .2s, transform .2s, border-color .2s; }
@@ -186,7 +186,7 @@ button.act .ico { margin-right: 2px; }
 .ctx-row { gap: 5px; margin-top: 6px; }
 .ctx-input { font-size: 10.5px; padding: 5px 7px; border-radius: 8px; }
 .ctx-btn { font-size: 10.5px; padding: 5px 8px; border-radius: 8px; }
-.ctx-list { max-height: 92px; gap: 3px; }
+.ctx-list { max-height: 130px; gap: 3px; }
 .ctx-item { padding: 4px 6px; border-radius: 8px; }
 .ctx-item .title { font-size: 10.5px; }
 .ctx-item .meta, .ctx-item .snippet { font-size: 9px; }
