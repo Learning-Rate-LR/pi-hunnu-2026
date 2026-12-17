@@ -14,18 +14,22 @@ node .\packages\coding-agent\dist\cli.js
 
 启动信息中的 `[Extensions]` 出现 `session-consistency:dist` 即表示加载成功。
 
-## 命令
+## 命令与入口
 
-| 命令 | 作用 |
+| 入口 | 作用 |
 |---|---|
 | `/sync` | 打开或关闭一致性面板：上半区是已读文件的变化，下半区是本会话的写入记录 |
 | `/refresh` | 重新检测磁盘，并追加一条用户消息让模型重读有变化的已读文件 |
+| `F5` | 与 `/refresh` 相同 |
 | `/undo` | 回滚本会话最近一次 `write`/`edit`，可连续执行 |
 | `Ctrl+U` | 与 `/undo` 相同 |
+| 自动提醒 | 恢复会话后每轮对话前自动检查；有已读变化时把重读提醒交给模型，无需输入任何命令 |
 
 状态行常驻显示 `写入 N 文件 +X −Y · 已读变化 M`，随每次工具结果刷新。
 
-`Ctrl+U` 原本是 Pi 内置的 `app.tree.filter.userOnly`（会话树里只看用户消息）。需求文档要求用这个键，所以本扩展会接管它；启动时终端会打印一条 shortcut conflict 提示，属于预期行为。需要保留原内置功能时，改用 `/undo` 命令，或在 `.pi/config.json` 里改键位后再启动。
+恢复会话时如果检测到已读文件发生变化，会弹出确认框「有 N 个已读文件在磁盘上发生了变化，是否让模型重新读取？」；选「是」等价于执行 `/refresh`，选「否」只保留提示与面板。之后每轮对话开始前还会再检查一次：仍有未重读的变化时，扩展会把一条重读提醒交给模型，模型会自行调用 `read` 读取最新内容；刚通过 `/refresh`、`F5` 或确认框发送过请求的下一轮不会重复提醒。
+
+`Ctrl+U` 原本是 Pi 内置的 `app.tree.filter.userOnly`（会话树里只看用户消息）。需求文档要求用这个键，所以本扩展会接管它；启动时终端会打印一条 shortcut conflict 提示，属于预期行为。需要保留原内置功能时，改用 `/undo` 命令，或在 `.pi/config.json` 里改键位后再启动。`F5` 未被 Pi 内置快捷键占用。
 
 ## 会话边界
 
@@ -102,10 +106,10 @@ session-consistency/
 ## 测试
 
 ```powershell
-node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts .pi/extensions/session-consistency/test/session-start.test.ts .pi/extensions/session-consistency/test/session-boundaries.test.ts .pi/extensions/session-consistency/test/refresh.test.ts .pi/extensions/session-consistency/test/integration.test.ts .pi/extensions/session-consistency/test/panel.test.ts .pi/extensions/session-consistency/test/detect.test.ts
+node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts .pi/extensions/session-consistency/test/session-start.test.ts .pi/extensions/session-consistency/test/session-boundaries.test.ts .pi/extensions/session-consistency/test/refresh.test.ts .pi/extensions/session-consistency/test/integration.test.ts .pi/extensions/session-consistency/test/ux.test.ts .pi/extensions/session-consistency/test/panel.test.ts .pi/extensions/session-consistency/test/detect.test.ts
 ```
 
-当前共 49 项：
+当前共 55 项：
 
 | 文件 | 覆盖 |
 |---|---|
@@ -114,6 +118,7 @@ node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts 
 | `session-boundaries.test.ts` | `reload` 保留写入与快照、`reload` 重新比对磁盘、`new` 清空、`resume`/`fork` 恢复读指纹、重新读取后状态刷新 |
 | `refresh.test.ts` | 变化筛选、路径去重、重读消息内容 |
 | `integration.test.ts` | 正常读写、恢复检测、回滚冲突、A2 三步回滚、A3 边界、空会话与非 TUI 降级 |
+| `ux.test.ts` | 恢复时确认框（是/否）、`before_agent_start` 注入提醒与空场景、`/refresh` 后不重复注入、F5 与 `/refresh` 一致 |
 | `panel.test.ts` | 状态行、面板分区、列宽对齐、长路径截断和回滚文案（T3） |
 | `detect.test.ts` | 指纹边界、行级统计、变化分类和两个性能样本（T2） |
 

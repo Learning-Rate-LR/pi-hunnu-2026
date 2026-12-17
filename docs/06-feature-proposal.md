@@ -7,6 +7,7 @@
 | 项目 | 内容 |
 |---|---|
 | 组号 | 第 14 组 |
+| 大作业汇报主题 | 会话读写的可追溯与可回滚：Pi Agent 文件一致性扩展 |
 | 小组需求 Issue | #6 <https://github.com/Learning-Rate-LR/pi-hunnu-2026/issues/6> |
 | 小组组织仓库 | <https://github.com/Learning-Rate-LR/pi-hunnu-2026> |
 | 基线提交号 | `1e0fe20497ede31346957636d1ee38a2e61f69d0`（`git rev-parse HEAD`，分支 `main`） |
@@ -127,9 +128,11 @@ PS> git diff --stat
 | 状态行 | 无（自动） | 每次 `read`/`write`/`edit` 工具结果返回、以及恢复会话完成检测后 | 底部状态栏 | `ctx.ui.setStatus` |
 | 一致性面板 | `/sync` | 用户输入命令；恢复会话时自动弹一次 | 编辑器上方区域 | `ctx.ui.setWidget` |
 | 按次回滚 | `/undo`、`Ctrl+U` | 用户输入命令或按键 | 面板区域显示结果 | `registerCommand`、`registerShortcut` |
-| 重读变化文件 | `/refresh` | 用户输入命令 | 会话中追加一条用户消息，模型重新读取并回答 | `sendUserMessage` |
+| 重读变化文件 | 自动提醒（默认开启） | 恢复会话后、以及每轮对话开始前，检测到已读变化且模型尚未重读时 | 会话中出现一条重读提醒，模型据此重新 `read` | `before_agent_start` 返回 `message` |
+| 重读变化文件 | 确认框（默认开启） | 恢复会话时检测到已读变化 | 弹出确认框「有 N 个已读文件在磁盘上发生了变化，是否让模型重新读取？」 | `ctx.ui.confirm`、`sendUserMessage` |
+| 重读变化文件 | `/refresh`、`F5` | 用户输入命令或按键 | 会话中追加一条用户消息，模型重新读取并回答 | `registerCommand`、`registerShortcut`、`sendUserMessage` |
 
-命令均为无参数形式；`/undo` 支持连续执行，每次回滚一步。
+交互原则：用户不记住任何命令也能用——恢复会话时由确认框询问（一键决定），平时由每轮对话前的自动检查把重读提醒交给模型；`/refresh` 与 `F5` 保留为手动入口。命令均为无参数形式；`/undo` 支持连续执行，每次回滚一步。
 
 ### 4.3 数据模型
 
@@ -314,7 +317,8 @@ flowchart LR
 | `tool_call`（`write`/`edit`） | 写入前保存 `before` 内容并压栈；可选：弹确认框 | `types.ts` 的 `WriteToolCallEvent`、`EditToolCallEvent` |
 | `tool_result`（`read`） | 计算文件指纹并 `appendEntry("consistency/read", fp)` | `types.ts` 的 `ReadToolResultEvent`；`read.ts` 的 `readSchema.path` |
 | `tool_result`（`write`/`edit`） | 合并写入记录、计算 `+X −Y`、刷新状态行 | `types.ts` 的 `ToolResultEventBase`（`isError`） |
-| `session_start` | 恢复读指纹后按"是否有恢复出的读指纹"决定是否检测（`-c` 的 `reason` 是 `startup`，不能只看 `reason`） | `types.ts` 的 `SessionStartEvent.reason` |
+| `session_start` | 恢复读指纹后按"是否有恢复出的读指纹"决定是否检测（`-c` 的 `reason` 是 `startup`，不能只看 `reason`）；检测到变化时弹确认框，一键决定是否重读 | `types.ts` 的 `SessionStartEvent.reason` |
+| `before_agent_start` | 每轮对话开始前重新检测；有未重读的已读变化时返回一条 `message`（`customType: "consistency/drift"`）把重读提醒交给模型，用户无需输入命令 | `types.ts` 的 `BeforeAgentStartEventResult.message` |
 | `ctx.sessionManager.getEntries()` | 读回历史读指纹 | `types.ts` 第 320 行 |
 | `pi.appendEntry` | 写入读指纹 | `types.ts` 第 1406 行 |
 | `ctx.ui.setStatus` / `setWidget` | 状态行与面板 | `types.ts` 的 `ExtensionUIContext` |
@@ -332,6 +336,8 @@ flowchart LR
 | 变化检测时机 | 恢复出读指纹时（含 `-c` 的 `startup`、`resume`、`fork`）自动执行一次，`/sync` 随时复查 | 自动保证恢复时能看见，手动保证随时可查 |
 | 面板是否自动弹出 | 检测到变化时自动弹出一次，无变化只更新状态行 | 避免每次启动都打扰 |
 | `/refresh` 的实现 | 追加一条用户消息，让模型自行重读 | 不修改系统提示与历史消息，行为可预期，失败也只是普通对话 |
+| 用户需要记命令吗 | 不需要：恢复时用确认框询问，平时由 `before_agent_start` 自动注入重读提醒；`/refresh` 与 `F5` 作为手动入口保留 | 作业要求里"方便与用户交互"落到实现：命令是兜底，不是唯一路径 |
+| 自动提醒的重复控制 | 刚通过 `/refresh`、`F5` 或确认框发送过重读请求的下一轮不再注入 | 避免同一轮里出现两条相同的重读要求，防止模型重复读文件 |
 
 ### 5.5 风险与降级
 
@@ -349,7 +355,7 @@ flowchart LR
 
 | 编号 | 覆盖类型 | 操作或输入 | 预期结果 |
 |---|---|---|---|
-| A1 | 正常使用（读侧 + 写侧） | ① 会话 A 中让 Pi 读取 `handoff.txt`，退出；② 修改 `handoff.txt` 内容；③ `-c` 恢复会话 | 恢复后**无需手动 `/sync`**：状态行出现"已读变化 1"，`/sync` 面板"已读变化"区列出 `handoff.txt` 与读取时间，并标注"磁盘已修改" |
+| A1 | 正常使用（读侧 + 写侧） | ① 会话 A 中让 Pi 读取 `handoff.txt`，退出；② 修改 `handoff.txt` 内容；③ `-c` 恢复会话 | 恢复后**无需手动 `/sync`**：状态行出现"已读变化 1"，面板自动弹出并列出 `handoff.txt` 与读取时间，同时弹出确认框询问是否重读；选"是"后模型重新读取并按新内容回答（等价于 `/refresh`），状态行回到"已读变化 0" |
 | A2 | 正常使用（写侧回滚） | 会话中让 Pi 用 `edit` 改 `demo.txt` 两次、`write` 新建 `note.md` 一次，然后依次执行 `/sync`、`/undo`、`/undo`、`/undo`、`/undo` | `/sync` 面板两行，`+X −Y` 与 `git diff --stat` 一致；本会话共三次可回滚写入，按后进先出依次撤销：第 1 次 `/undo` 删除 `note.md`，第 2 次撤销 `demo.txt` 的第二次编辑，第 3 次撤销第一次编辑（此时两个文件都回到会话开始时状态）；第 4 次 `/undo` 输出"本会话没有可回滚的写入记录。" |
 | A3 | 边界情况 | ① 新会话不改文件直接 `/sync`；② 已读文件在恢复前被删除；③ 同一文件连续 `edit` 三次后 `/sync`；④ 文件在写入后被外部修改，再执行 `/undo` | ① 输出"本会话没有读取或写入文件。"；② 分类为"已读文件已删除"；③ 该文件只占一行、次数为 3；④ 弹出确认框提示 hash 不一致，拒绝时不改动文件 |
 | A4 | 已有功能回归 | 装好扩展后执行 `/export`、`/session`、`node .\packages\coding-agent\dist\cli.js --version`、`node .\packages\coding-agent\dist\cli.js -p "只回答两个字：正常"`；再执行一次 `/undo` 后用 `git diff` 对照 | `/export` 仍生成会话文件、`/session` 仍显示会话信息、`--version` 输出 `0.86.1`、`-p` 仍返回回复；`/undo` 后该文件与写入前一致，`git diff` 中不再出现该文件差异；禁用扩展目录后原有命令行为不变 |

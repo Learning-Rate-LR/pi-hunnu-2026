@@ -33,7 +33,7 @@ import {
 	renderUndoResult,
 } from "./panel.ts";
 import { buildRefreshMessage, pickDriftTargets } from "./refresh.ts";
-import { PANEL_KEY, READ_ENTRY_TYPE, STATUS_KEY, type ReadFingerprint } from "./types.ts";
+import { PANEL_KEY, READ_ENTRY_TYPE, STATUS_KEY, type DriftItem, type ReadFingerprint } from "./types.ts";
 
 interface PendingWrite {
 	path: string;
@@ -73,6 +73,8 @@ export default function (pi: ExtensionAPI) {
 	const pending = new Map<string, PendingWrite>();
 	let baseline = "unknown";
 	let panelVisible = false;
+	/** 刚发过重读请求时置位：下一轮 before_agent_start 不再重复注入提醒 */
+	let suppressAutoReminder = false;
 
 	function refreshStatus(ctx: ExtensionContext): void {
 		ctx.ui.setStatus(STATUS_KEY, renderStatus(summarize(ledger)));
@@ -96,7 +98,7 @@ export default function (pi: ExtensionAPI) {
 		);
 	}
 
-	function runDetection(ctx: ExtensionContext): void {
+	function runDetection(ctx: ExtensionContext, options: { notify?: boolean } = {}): DriftItem[] {
 		// 本会话自己写过的文件不参与"已读变化"提示：那是我们自己的改动，
 		// 已经在"本会话写入"分区里体现，两边重复会让状态行数字失去意义。
 		// 外部删除仍然保留提示。
@@ -109,8 +111,51 @@ export default function (pi: ExtensionAPI) {
 		const changed = drift.filter((item) => item.kind !== "read-unchanged");
 		if (changed.length > 0) {
 			syncPanel(ctx, true);
-			ctx.ui.notify(`已读文件中有 ${changed.length} 个在磁盘上发生变化，输入 /sync 查看详情。`, "warning");
+			if (options.notify !== false) {
+				ctx.ui.notify(`已读文件中有 ${changed.length} 个在磁盘上发生变化，输入 /sync 查看详情。`, "warning");
+			}
 		}
+		return drift;
+	}
+
+	/** 把重读请求交给模型；`/refresh`、F5 与恢复会话时的确认框共用 */
+	function sendRefresh(ctx: ExtensionContext, targets: readonly DriftItem[]): void {
+		suppressAutoReminder = true;
+		pi.sendUserMessage(
+			buildRefreshMessage(targets),
+			ctx.isIdle() ? undefined : { deliverAs: "followUp" },
+		);
+		ctx.ui.notify(renderRefreshResult(targets.map((item) => item.path)), "info");
+	}
+
+	/** 恢复会话后检测一次；有变化且处于 TUI 时用确认框让用户一键决定是否重读 */
+	async function detectAfterRestore(ctx: ExtensionContext): Promise<void> {
+		const drift = runDetection(ctx);
+		const targets = pickDriftTargets(drift);
+		if (targets.length === 0) return;
+		if (ctx.mode !== "tui" || !ctx.hasUI) return;
+		const confirmed = await ctx.ui.confirm(
+			"已读文件发生变化",
+			`有 ${targets.length} 个已读文件在磁盘上发生了变化，是否让模型重新读取？`,
+		);
+		if (confirmed) sendRefresh(ctx, targets);
+	}
+
+	/** 手动重读入口：`/refresh` 与 F5 共用 */
+	async function refreshNow(ctx: ExtensionContext): Promise<void> {
+		if (ctx.mode !== "tui") {
+			const message = "当前模式不支持 /refresh，请在交互式 TUI 中运行。";
+			ctx.ui.notify(message, "warning");
+			if (ctx.mode === "print" || ctx.mode === "json") console.error(message);
+			return;
+		}
+		runDetection(ctx);
+		const targets = pickDriftTargets(ledger.drift);
+		if (targets.length === 0) {
+			ctx.ui.notify("没有需要重新读取的变化文件。", "info");
+			return;
+		}
+		sendRefresh(ctx, targets);
 	}
 
 	// ---- 读指纹 ----
@@ -217,8 +262,27 @@ export default function (pi: ExtensionAPI) {
 		// 所以不能只按 reason 判断：只要从会话条目里恢复出了读指纹，就说明这是恢复出来的历史，
 		// 立刻做一次变化检测并要求提示，否则用户要手动 /sync 才看得到变化。
 		if (ledger.reads.size > 0) {
-			runDetection(ctx);
+			await detectAfterRestore(ctx);
 		}
+	});
+
+	// ---- 每轮对话前自动检查：有变化就把重读提醒交给模型，用户不必记命令 ----
+	pi.on("before_agent_start", async (_event, ctx) => {
+		const drift = runDetection(ctx, { notify: false });
+		const targets = pickDriftTargets(drift);
+		if (targets.length === 0) return;
+		// 刚由 /refresh、F5 或确认框发出的重读请求已经在会话里，这一轮不再重复注入
+		if (suppressAutoReminder) {
+			suppressAutoReminder = false;
+			return;
+		}
+		return {
+			message: {
+				customType: "consistency/drift",
+				content: buildRefreshMessage(targets),
+				display: true,
+			},
+		};
 	});
 
 	// ---- /sync ----
@@ -242,23 +306,14 @@ export default function (pi: ExtensionAPI) {
 	pi.registerCommand("refresh", {
 		description: "让模型重新读取磁盘上已经变化的已读文件",
 		handler: async (_args, ctx) => {
-			if (ctx.mode !== "tui") {
-				const message = "当前模式不支持 /refresh，请在交互式 TUI 中运行。";
-				ctx.ui.notify(message, "warning");
-				if (ctx.mode === "print" || ctx.mode === "json") console.error(message);
-				return;
-			}
-			runDetection(ctx);
-			const targets = pickDriftTargets(ledger.drift);
-			if (targets.length === 0) {
-				ctx.ui.notify("没有需要重新读取的变化文件。", "info");
-				return;
-			}
-			pi.sendUserMessage(
-				buildRefreshMessage(targets),
-				ctx.isIdle() ? undefined : { deliverAs: "followUp" },
-			);
-			ctx.ui.notify(renderRefreshResult(targets.map((item) => item.path)), "info");
+			await refreshNow(ctx);
+		},
+	});
+
+	pi.registerShortcut(Key.f5, {
+		description: "让模型重新读取已变化的已读文件",
+		handler: async (ctx) => {
+			await refreshNow(ctx);
 		},
 	});
 
