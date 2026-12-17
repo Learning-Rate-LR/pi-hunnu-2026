@@ -33,16 +33,16 @@ node .\packages\coding-agent\dist\cli.js
 
 ## 桌面面板（可选）
 
-扩展可以把当前状态写到临时文件，由屏幕右侧的小窗口实时显示（猫脸小人与三组数据），窗口上有三个按钮：撤销一步、重读变化、切换面板。
+扩展可以把当前状态写到临时文件，由一个常驻屏幕右侧的小窗口实时显示。面板是网页版（Edge 应用窗口）：渐变配色、猫脸动画、一致性进度条、可折叠的会话活动树（新的读写会自动展开并滑入）、悬停/点击动效的按钮、明暗主题切换。窗口上的三个按钮：撤销一步、重读变化、切换面板。
 
-启用方式：启动 Pi 前设置环境变量 `PI_CONSISTENCY_BRIDGE=1`，再运行面板脚本：
+启用方式：启动 Pi 前设置环境变量 `PI_CONSISTENCY_BRIDGE=1`，再运行启动器：
 
 ```powershell
 $env:PI_CONSISTENCY_BRIDGE = "1"
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\consistency-panel.ps1
 ```
 
-桥接细节：扩展每 400 毫秒读一次命令文件，面板每 500 毫秒读一次状态文件；两个文件都在 `%TEMP%` 下（`pi-session-consistency-state.json` 与 `pi-session-consistency-cmd.json`），不监听端口。没有设置该环境变量时桥接关闭，测试不受影响。
+启动器会拉起 `tools/panel-server.mjs`（只监听 `127.0.0.1:17321`，可用 `PI_CONSISTENCY_PANEL_PORT` 改端口），再用 Edge 的应用模式打开 `http://127.0.0.1:17321`。桥接细节：扩展每 400 毫秒读一次命令文件，页面每 500 毫秒轮询状态文件；两个文件都在 `%TEMP%` 下（`pi-session-consistency-state.json` 与 `pi-session-consistency-cmd.json`）。没有设置 `PI_CONSISTENCY_BRIDGE=1` 时桥接关闭，测试不受影响。
 
 ## 会话边界
 
@@ -117,7 +117,7 @@ session-consistency/
   test/         # 单元测试（node:test + tsx）
 ```
 
-仓库根目录的 `tools/consistency-panel.ps1` 是配套的桌面面板（可选）。
+仓库根目录的 `tools/consistency-panel.ps1`（启动器）与 `tools/panel-server.mjs`（网页面板与本地面板服务）是配套的桌面面板（可选）。
 
 ## 测试
 
