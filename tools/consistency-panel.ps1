@@ -61,6 +61,14 @@ public class PanelWin32 {
         $w = 480; $h = 600
         $left = $area.Right - $w - 14
         if ($left -lt 0) { $left = 80 }
+        # 已经有面板窗口时不再开新窗口，只把它摆回原位
+        $existing = Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like "*会话*" } | Select-Object -First 1
+        if ($existing) {
+            [PanelWin32]::MoveWindow($existing.MainWindowHandle, $left, 50, $w, $h, $true) | Out-Null
+            [PanelWin32]::SetForegroundWindow($existing.MainWindowHandle) | Out-Null
+            Write-Host "panel already open at $url"
+            exit 0
+        }
         Start-Process -FilePath $edge -ArgumentList @(
             "--app=$url",
             "--window-size=$w,$h",

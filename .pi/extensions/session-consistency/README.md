@@ -35,14 +35,13 @@ node .\packages\coding-agent\dist\cli.js
 
 扩展可以把当前状态写到临时文件，由一个常驻屏幕右侧的小窗口实时显示。面板是网页版（Edge 应用窗口），窗口约 480×600（窄屏自动换行、按钮收成三列小按钮）；渐变配色、猫脸动画、一致性进度条、可折叠的会话活动树（新的读写会自动展开并滑入）、悬停/点击动效的按钮、明暗主题切换。窗口上的三个按钮：撤销一步、重读变化、切换面板。
 
-启用方式：启动 Pi 前设置环境变量 `PI_CONSISTENCY_BRIDGE=1`，再运行启动器：
+启用方式：在项目里正常启动 Pi 的交互界面（`node .\packages\coding-agent\dist\cli.js`），扩展在第一次 `session_start` 时会自动设置桥接、拉起面板服务并打开右侧小面板，**不需要手动运行任何脚本**。若不想自动打开，启动前设置环境变量 `PI_CONSISTENCY_AUTOPANEL=0`；也可以手动运行启动器：
 
 ```powershell
-$env:PI_CONSISTENCY_BRIDGE = "1"
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\consistency-panel.ps1
 ```
 
-启动器会拉起 `tools/panel-server.mjs`（只监听 `127.0.0.1:17321`，可用 `PI_CONSISTENCY_PANEL_PORT` 改端口），再用 Edge 的应用模式打开 `http://127.0.0.1:17321`。桥接细节：扩展每 400 毫秒读一次命令文件，页面每 500 毫秒轮询状态文件；两个文件都在 `%TEMP%` 下（`pi-session-consistency-state.json` 与 `pi-session-consistency-cmd.json`）。没有设置 `PI_CONSISTENCY_BRIDGE=1` 时桥接关闭，测试不受影响。
+启动器会拉起 `tools/panel-server.mjs`（只监听 `127.0.0.1:17321`，可用 `PI_CONSISTENCY_PANEL_PORT` 改端口），再用 Edge 的应用模式打开 `http://127.0.0.1:17321`；面板窗口已经存在时不会重复开窗。桥接细节：扩展每 400 毫秒读一次命令文件，页面每 500 毫秒轮询状态文件；两个文件都在 `%TEMP%` 下（`pi-session-consistency-state.json` 与 `pi-session-consistency-cmd.json`）。
 
 ## 会话边界
 
