@@ -14,6 +14,20 @@ node .\packages\coding-agent\dist\cli.js
 
 启动信息中的 `[Extensions]` 出现 `session-consistency:dist` 即表示加载成功。
 
+## 一键检查与演示脚本
+
+仓库 `tools` 目录提供一组用于演示和快速复现的脚本，均从仓库根目录执行：
+
+| 脚本 | 作用 |
+|---|---|
+| `node tools\verify-all.mjs` | 一键检查关键文件、68 项自动化测试与桌面小面板服务接口 |
+| `tools\prepare-demo.ps1` | 重置 `demo-consistency` 下的四个演示文件，删除临时文件 |
+| `tools\run-demo.ps1` | 检查构建产物与 `DEEPSEEK_API_KEY`，在仓库根目录启动 Pi；传入 `-c` 时恢复上一次会话 |
+| `tools\prepare-other-project.ps1` | 在仓库旁边创建 `pi-context-other-project`，复制扩展并写入演示文件 |
+| `tools\run-other-project.ps1` | 在第二个项目目录启动 Pi，用于跨项目上下文演示 |
+
+`tools\run-demo.ps1` 与 `tools\run-other-project.ps1` 不在脚本里保存密钥，启动前在当前 PowerShell 窗口设置 `DEEPSEEK_API_KEY` 即可。完整的从零拉取、构建、自动检查与逐条录制步骤见 `docs\08-demo-video.md`。
+
 ## 命令与入口
 
 | 入口 | 作用 |
@@ -169,6 +183,14 @@ session-consistency/
 仓库根目录的 `tools/consistency-panel.ps1`（启动器）与 `tools/panel-server.mjs`（网页面板与本地面板服务）是配套的桌面面板（可选）。
 
 ## 测试
+
+一键检查脚本会依次运行关键文件检查、下方全部测试和面板接口检查：
+
+```powershell
+node tools\verify-all.mjs
+```
+
+单独运行扩展测试：
 
 ```powershell
 node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts .pi/extensions/session-consistency/test/session-start.test.ts .pi/extensions/session-consistency/test/session-boundaries.test.ts .pi/extensions/session-consistency/test/refresh.test.ts .pi/extensions/session-consistency/test/integration.test.ts .pi/extensions/session-consistency/test/ux.test.ts .pi/extensions/session-consistency/test/bridge.test.ts .pi/extensions/session-consistency/test/scenario-complex.test.ts .pi/extensions/session-consistency/test/scenario-multiline.test.ts .pi/extensions/session-consistency/test/panel.test.ts .pi/extensions/session-consistency/test/detect.test.ts .pi/extensions/session-consistency/test/context.test.ts
