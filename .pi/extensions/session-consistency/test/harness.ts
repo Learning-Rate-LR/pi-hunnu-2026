@@ -10,6 +10,8 @@ export function createHarness() {
 	const commands = new Map<string, Handler>();
 	const appended: Array<{ customType: string; data: unknown }> = [];
 	const sentUserMessages: Array<{ content: unknown; options: unknown }> = [];
+	const sentMessages: Array<{ message: unknown; options: unknown }> = [];
+	const sessionNames: string[] = [];
 	const pi = {
 		on(name: string, handler: Handler) {
 			const list = handlers.get(name) ?? [];
@@ -22,6 +24,12 @@ export function createHarness() {
 		},
 		sendUserMessage(content: unknown, options?: unknown) {
 			sentUserMessages.push({ content, options });
+		},
+		sendMessage(message: unknown, options?: unknown) {
+			sentMessages.push({ message, options });
+		},
+		setSessionName(name: string) {
+			sessionNames.push(name);
 		},
 		registerCommand(name: string, definition: { handler: Handler }) {
 			commands.set(name, definition.handler);
@@ -38,24 +46,50 @@ export function createHarness() {
 		return results;
 	}
 
-	return { emit, commands, appended, sentUserMessages };
+	return { emit, commands, appended, sentUserMessages, sentMessages, sessionNames };
 }
 
 export function createCtx(
 	cwd: string,
 	sessionEntries: unknown[],
 	answer: { value: boolean },
-	options: { mode?: "tui" | "rpc" | "json" | "print"; idle?: boolean } = {},
+	options: {
+		mode?: "tui" | "rpc" | "json" | "print";
+		idle?: boolean;
+		select?: string | ((title: string, options: string[]) => string | undefined);
+		input?: string | ((title: string, placeholder?: string) => string | undefined);
+		sessionId?: string;
+		sessionFile?: string;
+		sessionDir?: string;
+		sessionName?: string;
+		branch?: unknown[];
+	} = {},
 ) {
 	const statuses = new Map<string, string>();
 	const widgets = new Map<string, unknown>();
 	const notes: string[] = [];
+	const selectCalls: Array<{ title: string; options: string[] }> = [];
+	const inputCalls: Array<{ title: string; placeholder?: string }> = [];
+	const switchPaths: string[] = [];
 	const ctx = {
 		cwd,
 		mode: options.mode ?? "tui",
 		hasUI: true,
 		isIdle: () => options.idle ?? true,
-		sessionManager: { getEntries: () => sessionEntries },
+		waitForIdle: async () => {},
+		switchSession: async (path: string) => {
+			switchPaths.push(path);
+			return { cancelled: false };
+		},
+		sessionManager: {
+			getEntries: () => sessionEntries,
+			getBranch: () => options.branch ?? sessionEntries,
+			getSessionFile: () => options.sessionFile ?? "",
+			getSessionDir: () => options.sessionDir ?? "",
+			getSessionId: () => options.sessionId ?? "session-test",
+			getSessionName: () => options.sessionName,
+			getCwd: () => cwd,
+		},
 		ui: {
 			setStatus: (key: string, value: string) => {
 				statuses.set(key, value);
@@ -67,6 +101,16 @@ export function createCtx(
 				notes.push(message);
 			},
 			confirm: async () => answer.value,
+			select: async (title: string, optionsList: string[]) => {
+				selectCalls.push({ title, options: optionsList });
+				if (typeof options.select === "function") return options.select(title, optionsList);
+				return options.select;
+			},
+			input: async (title: string, placeholder?: string) => {
+				inputCalls.push({ title, placeholder });
+				if (typeof options.input === "function") return options.input(title, placeholder);
+				return options.input;
+			},
 		},
 	};
 	return {
@@ -74,6 +118,9 @@ export function createCtx(
 		statuses,
 		widgets,
 		notes,
+		selectCalls,
+		inputCalls,
+		switchPaths,
 	};
 }
 

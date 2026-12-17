@@ -34,6 +34,7 @@ import {
 	renderUndoResult,
 } from "./panel.ts";
 import { buildExternalState, bridgeEnabled, readNewCommand, writeExternalState } from "./bridge.ts";
+import { registerContextCommands } from "./context-commands.ts";
 import { buildRefreshMessage, pickDriftTargets } from "./refresh.ts";
 import { PANEL_KEY, READ_ENTRY_TYPE, STATUS_KEY, type DriftItem, type ReadFingerprint } from "./types.ts";
 
@@ -70,6 +71,18 @@ function readBaseline(cwd: string): string {
 	}
 }
 
+function readGitBranch(cwd: string): string | undefined {
+	try {
+		return (
+			execSync("git rev-parse --abbrev-ref HEAD", { cwd, stdio: ["ignore", "pipe", "ignore"] })
+				.toString()
+				.trim() || undefined
+		);
+	} catch {
+		return undefined;
+	}
+}
+
 export default function (pi: ExtensionAPI) {
 	const ledger: Ledger = createLedger();
 	const pending = new Map<string, PendingWrite>();
@@ -83,6 +96,22 @@ export default function (pi: ExtensionAPI) {
 	// 用启动时刻作为起点：面板在 Pi 启动前留下的旧命令（seq 更小）不会被执行
 	let lastBridgeSeq = Date.now();
 	let panelLaunched = false;
+
+	const contextCommands = registerContextCommands(pi, {
+		state: () => {
+			const summary = summarize(ledger);
+			return {
+				readPaths: [...ledger.reads.keys()],
+				records: aggregateWrites(ledger),
+				driftChanges: summary.staleReads,
+				rollbackSteps: summary.undoable,
+			};
+		},
+		gitInfo: (cwd) => ({
+			branch: readGitBranch(cwd),
+			commit: baseline === "unknown" ? undefined : baseline,
+		}),
+	});
 
 	/** 在真实 Pi 的 TUI 里第一次进入会话时自动拉起右侧小面板（测试与 -p 模式不启动） */
 	function autoLaunchPanel(ctx: ExtensionContext): void {
@@ -285,6 +314,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (event, ctx) => {
 		baseline = readBaseline(ctx.cwd);
 		autoLaunchPanel(ctx);
+		contextCommands.hidePanel(ctx);
 		if (event.reason === "reload") {
 			// /reload 是同进程重载同一会话：写入记录与快照还在内存里，必须保留，
 			// 只重新比对一次磁盘（需求文档 4.5 节）。

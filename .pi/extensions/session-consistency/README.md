@@ -1,8 +1,8 @@
 # session-consistency
 
-会话一致性扩展：记录会话内的文件读写，恢复会话时检查"读过的文件是否已经变化"，并按次回滚本会话的写入。
+会话一致性扩展：记录会话内的文件读写，恢复会话时检查"读过的文件是否已经变化"，并按次回滚本会话的写入；同时提供上下文管理命令 `/ctx`，用于定位同一项目的会话、跨项目切换会话，以及导出/导入上下文包。
 
-需求与验收条件见小组仓库 `docs/06-feature-proposal.md`。本文件说明记录、回滚、检测、面板与重读。
+需求与验收条件见小组仓库 `docs/06-feature-proposal.md`。本文件说明记录、回滚、检测、面板、重读与上下文管理。
 
 ## 启用方式
 
@@ -24,12 +24,49 @@ node .\packages\coding-agent\dist\cli.js
 | `/undo` | 回滚本会话最近一次 `write`/`edit`，可连续执行 |
 | `Ctrl+U` | 与 `/undo` 相同 |
 | 自动提醒 | 恢复会话后每轮对话前自动检查；有已读变化时把重读提醒交给模型，无需输入任何命令 |
+| `/ctx` | 打开/关闭上下文管理面板：当前会话概况、本项目最近会话、可用上下文包 |
+| `/ctx sessions` | 列出本项目的会话，选择后切换 |
+| `/ctx all` | 列出所有项目的会话（带项目名），选择后切换，切换后工作目录跟随该会话 |
+| `/ctx search <关键字>` | 在所有项目会话的对话内容中搜索，显示匹配片段，选择后切换 |
+| `/ctx name <标题>` | 给当前会话命名，便于在会话列表里定位 |
+| `/ctx export [名称]` | 把当前会话导出为上下文包（保存到 `~\.pi\agent\context-bundles\`） |
+| `/ctx import [名称]` | 选择或按名称导入上下文包，作为背景上下文注入当前会话 |
+| `/ctx help` | 显示 `/ctx` 的用法 |
 
 状态行常驻显示 `写入 N 文件 +X −Y · 已读变化 M`，随每次工具结果刷新。
 
 恢复会话时如果检测到已读文件发生变化，会弹出确认框「有 N 个已读文件在磁盘上发生了变化，是否让模型重新读取？」；选「是」等价于执行 `/refresh`，选「否」只保留提示与面板。之后每轮对话开始前还会再检查一次：仍有未重读的变化时，扩展会把一条重读提醒交给模型，模型会自行调用 `read` 读取最新内容；刚通过 `/refresh`、`F5` 或确认框发送过请求的下一轮不会重复提醒。
 
 `Ctrl+U` 原本是 Pi 内置的 `app.tree.filter.userOnly`（会话树里只看用户消息）。需求文档要求用这个键，所以本扩展会接管它；启动时终端会打印一条 shortcut conflict 提示，属于预期行为。需要保留原内置功能时，改用 `/undo` 命令，或在 `.pi/config.json` 里改键位后再启动。`F5` 未被 Pi 内置快捷键占用。
+
+## 上下文管理（/ctx）
+
+Pi 默认的会话是按工作目录存放的，终端里要换项目只能退出、`cd`、重新启动，且不同项目的对话内容互相看不到。`/ctx` 在一致性功能之上补了三件事。
+
+### 定位同一项目的会话
+
+- `/ctx`：在输入框上方显示上下文面板，内容包括当前会话名、项目路径、已读/写入/变化/可回滚数量、本项目最近 5 个会话（当前会话标 `[当前]`）以及可用上下文包；再执行一次 `/ctx` 关闭。
+- `/ctx name <标题>`：给当前会话命名。会话列表和 Pi 的 `/resume` 里会优先显示这个名字。
+- `/ctx sessions`：列出本项目所有会话（按最近活动时间倒序，显示名称/首条消息、时间、消息数），选择一个就切换过去；选择框里会标出当前会话。
+- `/ctx search <关键字>`：在本项目和其他项目的会话消息中搜索，结果里带匹配片段；选中后直接切换。
+
+### 跨项目切换与上下文包
+
+- `/ctx all`：列出所有项目的会话（标签里带项目目录名），选择后切换。Pi 的 `switchSession` 会按目标会话自己的 cwd 重新建立运行时，因此切换后工具操作、读写的基线都落在目标项目里。
+- `/ctx export [名称]`：把当前会话导出为上下文包。内容包括来源项目路径、会话名、来源 Git 分支与提交、最近 24 轮用户/助手对话（含工具调用摘要，单条最多 700 字）、之前读取过的文件路径、本会话写入记录、最近一次压缩摘要。不写名称时会弹出输入框给出默认名称；同名包会覆盖更新。
+- `/ctx import [名称]`：把上下文包注入当前会话。不写名称时弹出选择框；注入的是一条 `consistency/handoff` 类型的自定义消息，会进入后续轮次的 LLM 上下文，并在终端里显示为一段交接内容。内容里注明"路径属于来源项目"，避免模型误把旧项目的文件状态当成当前项目。
+- 上下文包默认保存在 `~\.pi\agent\context-bundles\`（`PI_CONTEXT_BUNDLE_DIR` 可改），一个包一个 JSON 文件。因此在另一个项目里启动 Pi（同样加载本扩展）即可 `/ctx import` 导入之前导出的上下文。
+
+### 换一个项目环境时要怎么做
+
+扩展目前放在本仓库的 `.pi/extensions/session-consistency`，只对这个项目生效。要在别的项目里使用：
+
+- 把整个 `session-consistency` 目录复制到目标项目的 `.pi/extensions/session-consistency`，然后在那个项目目录启动 Pi；或
+- 复制到 `~/.pi/agent/extensions/session-consistency`（全局，所有项目生效）。注意同一个项目里不要同时存在项目级和全局两份，否则命令会被注册两次（`/ctx:1` 之类）。
+
+上下文包目录是用户级的，换项目后依然能 `/ctx import` 之前的包。切换会话、导入包都不会改动当前项目的文件；`/ctx all` 切换后请用 `/ctx` 或状态行确认当前工作目录。
+
+
 
 ## 桌面面板（可选）
 
@@ -113,6 +150,9 @@ session-consistency/
   panel.ts      # 呈现：状态行、面板、回滚结果与冲突文案（T3 已完成）
   refresh.ts    # 重读闭环：筛选变化文件并组装用户消息
   bridge.ts     # 外部面板桥：写状态 JSON、读命令 JSON
+  context.ts    # 上下文管理：会话搜索、对话提取、上下文包构建与导入文案
+  context-store.ts    # 上下文包存储（~/.pi/agent/context-bundles）
+  context-commands.ts # /ctx 命令：命名、会话列表、跨项目切换、导出/导入、概览面板
   test/         # 单元测试（node:test + tsx）
 ```
 
@@ -121,10 +161,10 @@ session-consistency/
 ## 测试
 
 ```powershell
-node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts .pi/extensions/session-consistency/test/session-start.test.ts .pi/extensions/session-consistency/test/session-boundaries.test.ts .pi/extensions/session-consistency/test/refresh.test.ts .pi/extensions/session-consistency/test/integration.test.ts .pi/extensions/session-consistency/test/ux.test.ts .pi/extensions/session-consistency/test/bridge.test.ts .pi/extensions/session-consistency/test/scenario-complex.test.ts .pi/extensions/session-consistency/test/scenario-multiline.test.ts .pi/extensions/session-consistency/test/panel.test.ts .pi/extensions/session-consistency/test/detect.test.ts
+node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts .pi/extensions/session-consistency/test/session-start.test.ts .pi/extensions/session-consistency/test/session-boundaries.test.ts .pi/extensions/session-consistency/test/refresh.test.ts .pi/extensions/session-consistency/test/integration.test.ts .pi/extensions/session-consistency/test/ux.test.ts .pi/extensions/session-consistency/test/bridge.test.ts .pi/extensions/session-consistency/test/scenario-complex.test.ts .pi/extensions/session-consistency/test/scenario-multiline.test.ts .pi/extensions/session-consistency/test/panel.test.ts .pi/extensions/session-consistency/test/detect.test.ts .pi/extensions/session-consistency/test/context.test.ts
 ```
 
-当前共 61 项：
+当前共 67 项：
 
 | 文件 | 覆盖 |
 |---|---|
@@ -139,6 +179,7 @@ node --import tsx --test .pi/extensions/session-consistency/test/ledger.test.ts 
 | `scenario-multiline.test.ts` | 多行改动与多次回滚：write 改两行加一行、一次 edit 两处替换、连续五次 `/undo`；多次重读：`/refresh` 有目标、无目标、再次外部改动后自动提醒 |
 | `panel.test.ts` | 状态行、面板分区、列宽对齐、长路径截断和回滚文案（T3） |
 | `detect.test.ts` | 指纹边界、行级统计、变化分类和两个性能样本（T2） |
+| `context.test.ts` | 会话标题/选项标签/搜索片段、对话提取与上下文包渲染、上下文包存储、`/ctx name`/`help`、`/ctx export`/`import` 跨项目交接、`/ctx sessions`/`all`/`search` 切换与上下文面板 |
 
 `test/harness.ts` 用假的 `pi` 与 `ctx` 驱动扩展，不启动 TUI。
 
