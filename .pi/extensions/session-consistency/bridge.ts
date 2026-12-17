@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { aggregateWrites, summarize, type Ledger } from "./ledger.ts";
+import type { ExternalContextState } from "./context-commands.ts";
 import type { ChangeRecord, DriftItem, DriftKind } from "./types.ts";
 
 /**
@@ -22,16 +23,18 @@ export interface ExternalState {
 	drift: Array<{ path: string; kind: DriftKind; readAt: number }>;
 	writes: ChangeRecord[];
 	lastMessage: string;
+	context?: ExternalContextState;
 }
 
 export interface ExternalCommand {
 	seq: number;
 	command: string;
+	payload?: Record<string, unknown>;
 }
 
-export function buildExternalState(ledger: Ledger, lastMessage: string): ExternalState {
+export function buildExternalState(ledger: Ledger, lastMessage: string, context?: ExternalContextState): ExternalState {
 	const summary = summarize(ledger);
-	return {
+	const state: ExternalState = {
 		updatedAt: Date.now(),
 		status: `写入 ${summary.files} 文件 +${summary.added} −${summary.removed} · 已读变化 ${summary.staleReads}`,
 		reads: ledger.reads.size,
@@ -43,6 +46,8 @@ export function buildExternalState(ledger: Ledger, lastMessage: string): Externa
 		writes: aggregateWrites(ledger),
 		lastMessage,
 	};
+	if (context) state.context = context;
+	return state;
 }
 
 export function writeExternalState(state: ExternalState, path: string = STATE_PATH): void {
@@ -60,16 +65,28 @@ export function readNewCommand(lastSeq: number, path: string = COMMAND_PATH): Ex
 		const parsed = JSON.parse(raw) as Partial<ExternalCommand>;
 		if (typeof parsed.seq !== "number" || typeof parsed.command !== "string") return undefined;
 		if (parsed.seq <= lastSeq) return undefined;
-		return { seq: parsed.seq, command: parsed.command };
+		const payload =
+			parsed.payload && typeof parsed.payload === "object" && !Array.isArray(parsed.payload)
+				? (parsed.payload as Record<string, unknown>)
+				: undefined;
+		return payload
+			? { seq: parsed.seq, command: parsed.command, payload }
+			: { seq: parsed.seq, command: parsed.command };
 	} catch {
 		return undefined;
 	}
 }
 
-/** 面板点按钮时调用：写入一条带时间戳的命令 */
-export function sendExternalCommand(command: string, path: string = COMMAND_PATH): void {
+/** 面板点按钮时调用：写入一条带时间戳的命令（可带参数） */
+export function sendExternalCommand(
+	command: string,
+	path: string = COMMAND_PATH,
+	payload?: Record<string, unknown>,
+): void {
 	try {
-		writeFileSync(path, JSON.stringify({ seq: Date.now(), command }), "utf8");
+		const record: ExternalCommand = { seq: Date.now(), command };
+		if (payload) record.payload = payload;
+		writeFileSync(path, JSON.stringify(record), "utf8");
 	} catch {
 		// 同上，写不出去只是面板点了没反应
 	}

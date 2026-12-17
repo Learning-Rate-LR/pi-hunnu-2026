@@ -422,6 +422,7 @@ flowchart LR
 - 会话搜索使用 Pi 的 `SessionManager.list`、`listAll`；`listAll` 只读取会话文件中用户和助手的文本。会话切换调用 `ctx.switchSession`，由 Pi 按目标会话的 cwd 重建运行时，因此扩展的读指纹会在 `session_start` 时按新会话条目重新加载。
 - 只有交互式 TUI 中进行会话选择和输入弹窗；`print`、`json`、`rpc` 模式下 `/ctx sessions`、`/ctx all` 只给出提示，不执行切换。
 - 扩展放在项目级 `.pi/extensions/session-consistency`；要在别的项目里使用，需要把该目录复制到目标项目的 `.pi/extensions/` 或全局 `~/.pi/agent/extensions/`（同一个项目不要两份并存，以免命令被重复注册）。上下文包在用户目录，换项目可继续导入。
+- 桌面小面板（`tools/panel-server.mjs`）新增可折叠的“上下文管理”卡片，把命名、会话切换、搜索、导出、导入做成按钮和输入框，不使用终端命令。扩展在状态 JSON 中增加 `context` 字段（当前会话、可切换会话、上下文包、搜索结果），每轮结束、会话开始以及命名/导出/导入后刷新；面板按钮写带 `payload` 的命令（`rename`、`switch-session`、`search`、`export`、`import`），扩展通过 `pi.sendUserMessage("/ctx ...", { expandPromptTemplates: true })` 复用同一套 `/ctx` 命令与校验。会话切换前校验路径存在于当前会话列表中；面板服务只监听 `127.0.0.1:17321`，命令参数限制为三个字符串字段（`path`、`name`、`keyword`）且截断长度。
 
 ### 10.4 验收条件
 
@@ -429,4 +430,5 @@ flowchart LR
 2. `/ctx name` 给会话命名后，`/ctx sessions` 的列表显示该名称，当前会话带 `[当前]`。
 3. `/ctx sessions`、`/ctx search` 能选中并切换本项目的另一个会话；`/ctx all` 能切换到另一个项目的会话，切换后 `/ctx` 面板显示的项目路径随之改变。
 4. `/ctx export 名称` 在 `~/.pi/agent/context-bundles/` 生成 JSON 文件；把扩展复制到另一个项目启动 Pi 后，`/ctx import 名称` 能把该上下文注入当前会话，下一轮提问时模型能基于其中的历史对话回答。
-5. 自动化测试 `context.test.ts` 覆盖以上路径，全套测试 67 项全部通过。
+5. 自动化测试 `context.test.ts` 与 `bridge.test.ts` 覆盖以上路径及面板桥的上下文档与带参数命令，全套测试 68 项全部通过。
+6. 面板按钮执行与终端命令等价：命名后标题更新，点击会话/搜索结果可切换，导出后包出现在列表，点击包可导入。

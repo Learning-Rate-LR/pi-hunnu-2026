@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -55,6 +55,41 @@ test("命令桥：写完状态文件可以读回，命令只消费一次", () =>
 		const second = readNewCommand(0, commandPath);
 		assert.ok(second);
 		assert.equal(second.command, "refresh");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("状态与命令桥：状态可带上下文档，命令可带 payload 参数", () => {
+	const dir = mkdtempSync(join(tmpdir(), "consistency-bridge-payload-"));
+	const statePath = join(dir, "state.json");
+	const commandPath = join(dir, "cmd.json");
+	try {
+		const ledger = createLedger();
+		const context = {
+			sessionId: "abc12345",
+			sessionName: "课程项目",
+			sessionTitle: "课程项目",
+			project: "alpha",
+			cwd: "D:\\proj\\alpha",
+			messageCount: 3,
+			sessions: [],
+			bundles: [],
+		};
+		writeExternalState(buildExternalState(ledger, "", context), statePath);
+		const state = JSON.parse(readFileSync(statePath, "utf8")) as { context?: { project?: string } };
+		assert.equal(state.context?.project, "alpha");
+
+		sendExternalCommand("rename", commandPath, { name: "新名字" });
+		const command = readNewCommand(0, commandPath);
+		assert.ok(command);
+		assert.equal(command.command, "rename");
+		assert.equal(command.payload?.name, "新名字");
+
+		writeFileSync(commandPath, JSON.stringify({ seq: 9999999999999, command: "undo", payload: ["bad"] }), "utf8");
+		const badPayload = readNewCommand(0, commandPath);
+		assert.equal(badPayload?.command, "undo");
+		assert.equal(badPayload?.payload, undefined);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

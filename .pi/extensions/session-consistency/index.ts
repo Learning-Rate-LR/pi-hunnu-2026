@@ -34,7 +34,8 @@ import {
 	renderUndoResult,
 } from "./panel.ts";
 import { buildExternalState, bridgeEnabled, readNewCommand, writeExternalState } from "./bridge.ts";
-import { registerContextCommands } from "./context-commands.ts";
+import { formatStamp } from "./context.ts";
+import { buildExternalContext, registerContextCommands, type ExternalContextState } from "./context-commands.ts";
 import { buildRefreshMessage, pickDriftTargets } from "./refresh.ts";
 import { PANEL_KEY, READ_ENTRY_TYPE, STATUS_KEY, type DriftItem, type ReadFingerprint } from "./types.ts";
 
@@ -96,6 +97,70 @@ export default function (pi: ExtensionAPI) {
 	// 用启动时刻作为起点：面板在 Pi 启动前留下的旧命令（seq 更小）不会被执行
 	let lastBridgeSeq = Date.now();
 	let panelLaunched = false;
+	let externalContext: ExternalContextState | undefined;
+	let searchKeyword = "";
+	let contextRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+	let bridgeClosed = false;
+	const bridgeTimer = setInterval(async () => {
+		if (bridgeClosed) return;
+		if (!bridgeEnabled()) return;
+		if (!currentCtx) return;
+		const command = readNewCommand(lastBridgeSeq);
+		if (!command) return;
+		lastBridgeSeq = command.seq;
+		const ctx = currentCtx;
+		const payload = command.payload ?? {};
+		if (command.command === "undo") {
+			await undoLast(ctx);
+			return;
+		}
+		if (command.command === "refresh") {
+			await refreshNow(ctx);
+			return;
+		}
+		if (command.command === "toggle") {
+			runDetection(ctx);
+			syncPanel(ctx, !panelVisible);
+			return;
+		}
+		if (command.command === "search") {
+			searchKeyword = sanitizeCommandArg(payload.keyword);
+			await refreshExternalContext();
+			return;
+		}
+		if (command.command === "switch-session") {
+			const path = sanitizeCommandArg(payload.path, 1024);
+			if (path) dispatchContextCommand(`/ctx switch ${path}`);
+			return;
+		}
+		if (command.command === "rename") {
+			const name = sanitizeCommandArg(payload.name);
+			if (name) dispatchContextCommand(`/ctx name ${name}`);
+			return;
+		}
+		if (command.command === "export") {
+			const name = sanitizeCommandArg(payload.name) || defaultBundleName(ctx);
+			dispatchContextCommand(`/ctx export ${name}`);
+			return;
+		}
+		if (command.command === "import") {
+			const name = sanitizeCommandArg(payload.name);
+			if (name) dispatchContextCommand(`/ctx import ${name}`);
+			return;
+		}
+	}, 400);
+	bridgeTimer.unref();
+
+	pi.on("session_shutdown", async () => {
+		bridgeClosed = true;
+		clearInterval(bridgeTimer);
+		if (contextRefreshTimer) clearTimeout(contextRefreshTimer);
+	});
+
+	pi.on("agent_end", async (_event, ctx) => {
+		currentCtx = ctx;
+		scheduleContextRefresh(150);
+	});
 
 	const contextCommands = registerContextCommands(pi, {
 		state: () => {
@@ -111,6 +176,7 @@ export default function (pi: ExtensionAPI) {
 			branch: readGitBranch(cwd),
 			commit: baseline === "unknown" ? undefined : baseline,
 		}),
+		changed: () => scheduleContextRefresh(150),
 	});
 
 	/** 在真实 Pi 的 TUI 里第一次进入会话时自动拉起右侧小面板（测试与 -p 模式不启动） */
@@ -137,9 +203,56 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 
+	function sanitizeCommandArg(value: unknown, max = 200): string {
+		if (typeof value !== "string") return "";
+		return value.replace(/[\r\n]+/g, " ").trim().slice(0, max);
+	}
+
+	function defaultBundleName(ctx: ExtensionContext): string {
+		let name = "";
+		try {
+			name = ctx.sessionManager.getSessionName()?.trim() ?? "";
+		} catch {
+			name = "";
+		}
+		return name ? `${name}-上下文` : `上下文-${formatStamp(new Date())}`;
+	}
+
+	function dispatchContextCommand(commandText: string): void {
+		try {
+			pi.sendUserMessage(commandText, { expandPromptTemplates: true });
+		} catch {
+			// 命令失败时由扩展命令自己的错误提示体现
+		}
+		scheduleContextRefresh(300);
+	}
+
+	function scheduleContextRefresh(delay = 150): void {
+		if (!bridgeEnabled()) return;
+		if (contextRefreshTimer) clearTimeout(contextRefreshTimer);
+		contextRefreshTimer = setTimeout(() => {
+			contextRefreshTimer = undefined;
+			void refreshExternalContext();
+		}, delay);
+		contextRefreshTimer.unref?.();
+	}
+
+	async function refreshExternalContext(): Promise<void> {
+		if (bridgeClosed || !bridgeEnabled() || !currentCtx) return;
+		const ctx = currentCtx;
+		try {
+			const snapshot = await buildExternalContext(ctx, { searchKeyword });
+			if (currentCtx !== ctx) return;
+			externalContext = snapshot;
+			publishState();
+		} catch {
+			// 上下文信息汇总失败不影响一致性面板
+		}
+	}
+
 	function publishState(): void {
 		if (!bridgeEnabled()) return;
-		writeExternalState(buildExternalState(ledger, lastMessage));
+		writeExternalState(buildExternalState(ledger, lastMessage, externalContext));
 	}
 
 	function note(ctx: ExtensionContext, message: string, level: "info" | "warning" | "error" = "info"): void {
@@ -315,6 +428,7 @@ export default function (pi: ExtensionAPI) {
 		baseline = readBaseline(ctx.cwd);
 		autoLaunchPanel(ctx);
 		contextCommands.hidePanel(ctx);
+		scheduleContextRefresh(200);
 		if (event.reason === "reload") {
 			// /reload 是同进程重载同一会话：写入记录与快照还在内存里，必须保留，
 			// 只重新比对一次磁盘（需求文档 4.5 节）。
@@ -461,25 +575,4 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	// ---- 外部桌面面板的命令桥：轮询一直挂上，是否启用每轮再判断 ----
-	// 注意：不能在这里用 bridgeEnabled() 做一次性判断——面板由扩展在 session_start 里自动拉起，
-	// 那个时刻才把 PI_CONSISTENCY_BRIDGE 置为 1；如果加载时就跳过 setInterval，按钮会被写入却没人读。
-	{
-		const timer = setInterval(async () => {
-			if (!bridgeEnabled()) return;
-			if (!currentCtx) return;
-			const command = readNewCommand(lastBridgeSeq);
-			if (!command) return;
-			lastBridgeSeq = command.seq;
-			if (command.command === "undo") {
-				await undoLast(currentCtx);
-			} else if (command.command === "refresh") {
-				await refreshNow(currentCtx);
-			} else if (command.command === "toggle") {
-				runDetection(currentCtx);
-				syncPanel(currentCtx, !panelVisible);
-			}
-		}, 400);
-		timer.unref();
-	}
 }
